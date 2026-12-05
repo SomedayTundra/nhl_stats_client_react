@@ -62,6 +62,7 @@
     "react-is": "^19.0.0-rc-69d4b800-20241021"
   },
   "allowScripts": {
-    "esbuild@0.28.1": true
+    "esbuild@0.28.1": true,
+    "github:SomedayTundra/somedaytundra_theme#b06f8bfaf40966d129797ef6e810cdf50bce8b46": true
   }
 }
