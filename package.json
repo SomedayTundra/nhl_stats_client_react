@@ -63,6 +63,7 @@
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
-    "github:SomedayTundra/somedaytundra_theme#b06f8bfaf40966d129797ef6e810cdf50bce8b46": true
+    "github:SomedayTundra/somedaytundra_theme": true,
+    "msw": false
   }
 }
