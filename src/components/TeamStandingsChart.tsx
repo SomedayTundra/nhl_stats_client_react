@@ -25,7 +25,7 @@ import {usePlayoffs} from '@/hooks/usePlayoffs.ts'
 import {getTeamLogoUrl, themedLogoFilename} from '@/lib/teamLogo.ts'
 import TeamLogo from '@/components/TeamLogo.tsx'
 import {useTheme} from '@somedaytundra/theme'
-import {addDays, isAfter, isBefore, isSameDay, subDays} from 'date-fns'
+import {type DateRange, rangeAfterFromMove, rangeAfterToMove} from '@/lib/dateRange.ts'
 import {type BracketTeamView, buildBracketView, type NhlBracketPayload} from '@/lib/playoffBracket.ts'
 import nhlLogoSmall from '@/assets/nhl_logo_small.png'
 import {useNavigate} from '@tanstack/react-router'
@@ -481,21 +481,19 @@ export default function TeamStandingsChart() {
     const handleToggleSidebarIconMode = () => setSidebarIconMode((current) => current === 'swatch' ? 'logo' : 'swatch')
 
     // the "from" and "to" dates are never allowed to cross (from after to) or land on the same
-    // day - whichever end the user just moved "wins", and the other end gets nudged out of the way
+    // day - whichever end the user just moved "wins", and the other end gets nudged out of the way,
+    // unless the nudge would push it past the season's bounds (see src/lib/dateRange.ts)
+    const applyDateRange = ({from, to}: DateRange) => {
+        setFromDate(from)
+        setToDate(to)
+    }
+
     const handleFromDateSelect = (selected: Date | undefined) => {
-        const newFrom = selected ?? new Date()
-        setFromDate(newFrom)
-        if (isAfter(newFrom, toDate) || isSameDay(newFrom, toDate)) {
-            setToDate(addDays(newFrom, 7))
-        }
+        applyDateRange(rangeAfterFromMove(selected ?? new Date(), toDate, minDate, maxDate))
     }
 
     const handleToDateSelect = (selected: Date | undefined) => {
-        const newTo = selected ?? new Date()
-        setToDate(newTo)
-        if (isBefore(newTo, fromDate) || isSameDay(newTo, fromDate)) {
-            setFromDate(subDays(newTo, 7))
-        }
+        applyDateRange(rangeAfterToMove(selected ?? new Date(), fromDate, minDate, maxDate))
     }
 
     const handleLineTypeChange = (value: string) => {
