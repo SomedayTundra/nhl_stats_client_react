@@ -42,8 +42,7 @@
     },
     {
         "name": "THEME",
-        "description": "the SomedayTundra theme: colors, light and dark (Glacier Forest and Aurora) styling, theme package bumps",
-        "paths": ["src/index.css"]
+        "description": "the SomedayTundra theme: colors, light and dark (Glacier Forest and Aurora) styling, theme package bumps"
     },
     {
         "name": "CI/CD",
@@ -60,7 +59,7 @@
         "description": "client changes that fit none of the labels above, such as refactors, dependencies, shared controls and repo housekeeping",
         "paths": [
             "*", "public/**", "src/assets/**", "src/components/ui/**",
-            "src/main.tsx", "src/App.tsx", "src/router.tsx", "src/vite-env.d.ts",
+            "src/index.css", "src/main.tsx", "src/App.tsx", "src/router.tsx", "src/vite-env.d.ts",
             "src/components/NavBar.tsx", "src/components/NotFound.tsx"
         ]
     },

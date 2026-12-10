@@ -5,7 +5,7 @@
 //   roots: a page's top-level component(s). Every file a root imports, directly or not, gets the label, so a file
 //          shared by several pages (SeasonSelect, TeamLogo, ui/select) gets every one of those pages' labels.
 //   paths: glob patterns (repo-relative; * stays within a folder, ** crosses folders) for files the import graph
-//          doesn't reach, such as index.css, workflows and config.
+//          doesn't reach, such as workflows and config.
 // MISC is the catch-all: it's dropped whenever a file set also earned some other client label.
 // Server commits aren't classified here: every server file is SERVER.
 
