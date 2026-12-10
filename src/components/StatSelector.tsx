@@ -13,13 +13,18 @@ const SELECT_CHEVRON_ALLOWANCE_PX = 24
 // only process new mousewheel events every this-many milliseconds
 const WHEEL_STEP_COOLDOWN_MS = 120
 
+// the tooltip shown over the control (exported so a menu row holding the control can show it instead)
+export const STAT_SELECTOR_TIP = 'Mousewheel to change the displayed stat'
+
 // to operate we need the current value to try and display, as well as a function to call when our value changes
 type StatSelectorProps = {
     value: string,
     onChange: (stat: string) => void
+    // false when something around the control (the chart's "More" menu row) shows the tip instead
+    showTooltip?: boolean
 }
 
-export function StatSelector({value, onChange} : StatSelectorProps) {
+export function StatSelector({value, onChange, showTooltip = true} : StatSelectorProps) {
     // latest-value refs so the mousewheel listener can be bound once, instead of re-subscribed on every
     // step (the selection changes on each wheel tick)
     const wrapperRef = useRef<HTMLDivElement | null>(null)
@@ -94,6 +99,30 @@ export function StatSelector({value, onChange} : StatSelectorProps) {
         return () => observer.disconnect()
     }, [])
 
+    const select = (
+        <div className='flex'>
+            <Select
+                value={isStatType(value) ? value : ''}
+                onValueChange={onChange}
+                onOpenChange={(open) => {
+                    openRef.current = open
+                }}
+            >
+                <SelectTrigger id='stat-select' className='w-16'
+                               style={statTypeInputWidth !== undefined ? {width: `${statTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}>
+                    <SelectValue/>
+                </SelectTrigger>
+                <SelectContent position='popper'>
+                    {statNames.map((stat) => (
+                        <SelectItem key={stat} value={stat}>
+                            {statToLabel(stat)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+    )
+
     return (
         <div ref={wrapperRef} className='flex flex-row items-center gap-2 shrink-0'>
             {/* an aria-hidden span holding the longest stat-type choice label, measured to help size the SelectTrigger itself
@@ -106,32 +135,14 @@ export function StatSelector({value, onChange} : StatSelectorProps) {
                {longestStatLabel}
             </span>
 
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <div className='flex'>
-                        <Select
-                            value={isStatType(value) ? value : ''}
-                            onValueChange={onChange}
-                            onOpenChange={(open) => {
-                                openRef.current = open
-                            }}
-                        >
-                            <SelectTrigger id='stat-select' className='w-16'
-                                           style={statTypeInputWidth !== undefined ? {width: `${statTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}>
-                                <SelectValue/>
-                            </SelectTrigger>
-                            <SelectContent position='popper'>
-                                {statNames.map((stat) => (
-                                    <SelectItem key={stat} value={stat}>
-                                        {statToLabel(stat)}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                </TooltipTrigger>
-                <TooltipContent side='top'>Mousewheel to change the displayed stat</TooltipContent>
-            </Tooltip>
+            {showTooltip ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        {select}
+                    </TooltipTrigger>
+                    <TooltipContent side='top'>{STAT_SELECTOR_TIP}</TooltipContent>
+                </Tooltip>
+            ) : select}
         </div>
     )
 }

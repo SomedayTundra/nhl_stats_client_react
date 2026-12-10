@@ -40,6 +40,8 @@ export type NhlBracketPayload = {
 
 export type BracketTeamView = {
     id: number
+    // the full name ('Florida Panthers') and the short one ('Panthers')
+    name: string
     commonName: string
     // filename for our own /nhl_team_info/logo endpoint (era-correct: the payload points at the
     // crest the team wore that season), plus the NHL's own URL to fall back to if we don't have it
@@ -95,6 +97,7 @@ function teamView(team: NhlBracketTeam, wins: number, opponentWins: number, won:
     const darkLogoUrl = team.darkLogo ?? ''
     return {
         id: team.id,
+        name: team.name?.default ?? team.commonName?.default ?? team.abbrev,
         commonName: team.commonName?.default ?? team.name?.default ?? team.abbrev,
         logoFilename: logoUrl.split('/').pop() ?? '',
         logoFallbackUrl: logoUrl,
@@ -263,4 +266,27 @@ export function buildBracketView(payload: NhlBracketPayload | undefined): Bracke
         left,
         right,
     }
+}
+
+export type CupFinalResult = {
+    champion: BracketTeamView
+    runnerUp: BracketTeamView
+}
+
+// the decided Stanley Cup Final, read the same way PlayoffBracket draws it. Null for a postseason
+// that hasn't finished (or started): only the payload's own winningTeamId crowns a champion, so a
+// final still being played has none
+export function cupFinalResult(payload: NhlBracketPayload | undefined): CupFinalResult | null {
+    const view = buildBracketView(payload)
+    if (view === null) {
+        return null
+    }
+    const {top, bottom} = view.final
+    if (top.won) {
+        return {champion: top, runnerUp: bottom}
+    }
+    if (bottom.won) {
+        return {champion: bottom, runnerUp: top}
+    }
+    return null
 }
