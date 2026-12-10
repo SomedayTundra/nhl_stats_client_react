@@ -23,7 +23,7 @@ function formatTimestamp(iso: string | null) {
 }
 
 export function JiraStatusPill({status}: { status: JiraStatus }) {
-    return <span className='jira-status' data-category={status.category ?? undefined}>{status.name}</span>
+    return <span className='jira-status' data-category={status.category ?? undefined} data-status={status.name}>{status.name}</span>
 }
 
 export function JiraComponentPill({name}: { name: string }) {
@@ -203,7 +203,16 @@ export default function JiraIssueOverlay({issueKey, listEntry, onClose, onPrevio
                                     <DetailRow label='Reporter'><UserChip user={detail.reporter}/></DetailRow>
                                     <DetailRow label='Priority'>{detail.priority ?? <span className='text-muted-foreground'>None</span>}</DetailRow>
                                     <DetailRow label='Labels'>{listOrNone(detail.labels)}</DetailRow>
-                                    <DetailRow label='Components'>{listOrNone(detail.components)}</DetailRow>
+                                    <DetailRow label='Components'>
+                                        {detail.components.length > 0
+                                            ? (
+                                                // the list's pills; they may wrap here, since this column is narrow
+                                                <span className='inline-flex flex-wrap gap-1'>
+                                                    {detail.components.map(name => <JiraComponentPill key={name} name={name}/>)}
+                                                </span>
+                                            )
+                                            : <span className='text-muted-foreground'>None</span>}
+                                    </DetailRow>
                                     <DetailRow label='Fix versions'>{listOrNone(detail.fixVersions)}</DetailRow>
                                     <DetailRow label='Parent'>
                                         {detail.parent ? <IssueRefLine issue={detail.parent}/> : <span className='text-muted-foreground'>None</span>}

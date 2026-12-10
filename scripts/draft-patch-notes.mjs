@@ -36,6 +36,11 @@ const TIME_ZONE = process.env.PATCH_NOTES_TZ ?? 'America/Chicago'
 const MODEL = process.env.PATCH_NOTES_MODEL ?? 'sonnet'
 const NOTE_FILE = /^\d{4}-\d{2}-\d{2}\.md$/
 const SECTION_ORDER = ['new', 'improved', 'fixed', 'misc']
+// The bullet labels the page renders as pills (PatchNotes.tsx reads the same file). Client changes are
+// labelled by area, matching the NHL Stats Jira space's components; server changes are `SERVER`.
+const LABELS = JSON.parse(readFileSync('src/lib/patchNoteLabels.json', 'utf8'))
+const LABEL_NAMES = new Set(LABELS.map(label => label.name))
+const CLIENT_FALLBACK_LABEL = 'MISC'
 
 const git = (cwd, ...args) => execFileSync('git', args, {cwd, encoding: 'utf8'}).trim()
 
@@ -170,10 +175,13 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '  deployment plumbing. Every commit belongs under some heading; none are left out.',
         '- When a server change and a client change describe the same feature, they share one',
         '  bullet, holding both texts as written.',
-        '- Start every bullet with the repo its commits came from, as inline code followed by a space:',
-        '  `client`, `server`, or `client + server` when the bullet draws on commits from both lists.',
-        '  Write the label exactly as shown, e.g. "- `client` The table now ...".',
-        '- Keep Jira ticket ids, written as [NHL-55] right after the repo label. Drop "no Jira" in any',
+        '- Start every bullet with a label, as inline code followed by a space, naming the part of the',
+        '  app the change touches. Choose from these labels, writing each exactly as shown:',
+        ...LABELS.map(label => `  - \`${label.name}\`: ${label.description}`),
+        '  A client commit gets the label of the page or area it changes, or `MISC` when none fits;',
+        '  a server commit gets `SERVER`. When a bullet touches several, join them with " + " inside',
+        '  one code span, e.g. "- `CHART + SERVER` The chart now ..." or "- `STANDINGS + CHART` ...".',
+        '- Keep Jira ticket ids, written as [NHL-55] right after the label. Drop "no Jira" in any',
         '  capitalization, with or without square brackets: [no JIRA], no Jira, [No Jira], etc.',
         '- Output only the Markdown. No title, no frontmatter, no preamble.',
         style && `\nHouse style, which overrides the above where they disagree:\n${style}`,
@@ -207,12 +215,18 @@ function summarize(clientCommits, serverCommits, voiceExample) {
     return labelBullets(text, clientCommits, serverCommits)
 }
 
-// The model labels each bullet with its repo. When only one repo has commits, the label can't be
-// anything else, so a bullet the model left unlabeled gets it here.
+// True when a bullet's text already starts with a label made only of known names.
+function hasLabel(bullet) {
+    const match = bullet.match(/^`([^`]+)` /)
+    return Boolean(match) && match[1].split(' + ').every(name => LABEL_NAMES.has(name))
+}
+
+// The model labels each bullet. When only one repo has commits, a bullet the model left unlabeled
+// gets `SERVER` (server only) or the client catch-all, `MISC` (client only), here.
 function labelBullets(text, clientCommits, serverCommits) {
     if (clientCommits.length > 0 && serverCommits.length > 0) return text
-    const label = clientCommits.length > 0 ? 'client' : 'server'
-    return text.replace(/^- (?!`(?:client|server|client \+ server)` )/gm, `- \`${label}\` `)
+    const label = clientCommits.length > 0 ? CLIENT_FALLBACK_LABEL : 'SERVER'
+    return text.replace(/^- (.*)$/gm, (line, bullet) => hasLabel(bullet) ? line : `- \`${label}\` ${bullet}`)
 }
 
 const today = new Intl.DateTimeFormat('en-CA', {timeZone: TIME_ZONE}).format(new Date())

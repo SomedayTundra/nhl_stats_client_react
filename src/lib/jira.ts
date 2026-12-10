@@ -5,7 +5,7 @@ import DOMPurify from 'dompurify'
 
 // Jira's statusCategory key: every status, whatever its name, falls into one of these three
 export type JiraStatusCategory = 'new' | 'indeterminate' | 'done'
-export type JiraComponentCategory = 'CI/CD' | 'client' | 'Jira' | 'server' | 'test'
+export type JiraComponentCategory = 'AUTH' | 'CHART' | 'CI/CD' | 'FARM RUNS' | 'JIRA' | 'MISC' | 'PATCH NOTES' | 'PLAYOFFS' | 'QUIZ' | 'SERVER' | 'STANDINGS' | 'TEST' | 'THEME'
 
 export type JiraStatus = {
     name: string
@@ -22,7 +22,7 @@ export type JiraIssueRef = {
     summary: string | null
     status: JiraStatus | null
     issueType: string | null
-    // loads through /api/jira/issuetype-icons/{id}; null for a type whose icon Jira doesn't serve as an avatar
+    // loads through /api/jira/issuetype-icons/{id}; an avatar id, or a built-in icon's name (epic); null for a type with neither
     issueTypeIconId: string | null
 }
 

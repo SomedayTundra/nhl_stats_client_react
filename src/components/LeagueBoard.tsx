@@ -4,6 +4,7 @@ import * as React from 'react'
 import {CornerLeftDown, CornerRightDown} from 'lucide-react'
 import type {Conference, TeamInfo} from '@/lib/teamGrouping.ts'
 import {divisionDroppableId} from '@/lib/quiz.ts'
+import type {SeasonId} from '@/lib/seasonId.ts'
 
 type DivisionDropZoneProps = {
     conferenceName: string
@@ -30,12 +31,14 @@ type LeagueBoardProps = {
     showTeamNames: boolean
     isPending: boolean
     error: Error | null
+    // the season the last "Go" started a round in, shown after the header; null shows no year
+    goSeason: SeasonId | null
 }
 
 /**
  * React component that shows all placed team info content, one-team-per-TeamInfoCard
  */
-export function LeagueBoard({teams, unplacedAbbrevs, showTeamNames, isPending, error}: LeagueBoardProps) {
+export function LeagueBoard({teams, unplacedAbbrevs, showTeamNames, isPending, error, goSeason}: LeagueBoardProps) {
     // built from every team, placed or not, so a division that's been fully emptied out into the
     // bucket still renders its (empty) drop zone - otherwise there'd be no way to drop a team back
     // into a division with nothing currently placed in it
@@ -64,7 +67,9 @@ export function LeagueBoard({teams, unplacedAbbrevs, showTeamNames, isPending, e
     return (
         <>
             <div className='league-ref-everything flex-1 flex flex-col'>
-                <h1 className='league-ref-header'>NATIONAL HOCKEY LEAGUE</h1>
+                <h1 className='league-ref-header'>
+                    NATIONAL HOCKEY LEAGUE{goSeason ? ` (${goSeason.slice(0, 4)}-${goSeason.slice(4, 8)})` : ''}
+                </h1>
                 <div className='league-ref-all-conferences-container flex-1'>
                     {[...newConferences.entries()].map(([conferenceName, conference]) => (
                         <div key={conferenceName} className='league-ref-one-conference-container'>

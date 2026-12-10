@@ -47,6 +47,11 @@ export default function LeagueShapeQuiz() {
 
     const [isRunning, setIsRunning] = React.useState(false)
 
+    // the season that was selected when a "Go" button last started a round; the board's header
+    // shows it, e.g. "NATIONAL HOCKEY LEAGUE (1998-1999)". Cleared when the era changes, since
+    // the board then shows the new era's teams.
+    const [goSeason, setGoSeason] = React.useState<SeasonId | null>(null)
+
     // a frozen snapshot of the round that just finished; while set, it's what the
     // UnplacedTeamBucket shows instead of its header + drop zone. Snapshotting (rather than
     // reading live state) is what lets it stay put while the user fiddles with the era /
@@ -83,8 +88,9 @@ export default function LeagueShapeQuiz() {
         setCorrectGuesses(0)
         setIncorrectGuesses(0)
         setCompletedRound(null)
+        setGoSeason(season)
         setIsRunning(true)
-    }, [pendingRandomFraction, teams, error])
+    }, [pendingRandomFraction, teams, error, season])
 
     // switching seasons swaps out the whole team list, so any in-progress round (built from the
     // previous season's teams) no longer makes sense - clear it and require a fresh "Go!". Adjusted
@@ -99,6 +105,7 @@ export default function LeagueShapeQuiz() {
         setIsRunning(false)
         setCorrectGuesses(0)
         setIncorrectGuesses(0)
+        setGoSeason(null)
     }
 
     function handleDragStart(event: DragStartEvent) {
@@ -164,6 +171,7 @@ export default function LeagueShapeQuiz() {
         setCorrectGuesses(0)
         setIncorrectGuesses(0)
         setCompletedRound(null)
+        setGoSeason(season)
         setIsRunning(true)
     }
 
@@ -213,7 +221,7 @@ export default function LeagueShapeQuiz() {
                             </div>
                         </div>
                         <div className='w-2/3 min-w-0 mx-4 flex flex-col'>
-                            <LeagueBoard teams={teams ?? []} unplacedAbbrevs={unplacedAbbrevs} showTeamNames={showTeamNames} isPending={isPending} error={error}/>
+                            <LeagueBoard teams={teams ?? []} goSeason={goSeason} unplacedAbbrevs={unplacedAbbrevs} showTeamNames={showTeamNames} isPending={isPending} error={error}/>
                         </div>
                     </div>
                 </div>

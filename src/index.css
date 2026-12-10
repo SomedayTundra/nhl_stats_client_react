@@ -918,6 +918,11 @@ p {
     white-space: nowrap;
 }
 
+/* set by PatchNotes.tsx on a ticket pill that another pill follows, matching .patch-notes-tag's gap */
+.patch-notes-pill-gap {
+    margin-right: 0.35rem;
+}
+
 .patch-notes-body {
     padding: 1rem 1.25rem 1.25rem;
     color: var(--text);
@@ -1017,6 +1022,12 @@ p {
         background: #dcfce7;
         color: #166534;
     }
+
+    /* a "done" status that wasn't done, in the TEST component pill's rose so it doesn't read as finished work */
+    &[data-status="Won't Do"] {
+        background: #ffe4e6;
+        color: #9f1239;
+    }
 }
 
 .jira-component {
@@ -1037,22 +1048,31 @@ p {
         color: #92400e;
     }
 
-    &[data-category='client'] {
+    /* the client's areas, which replaced the single "client" component, keep its purple */
+    &[data-category='AUTH'], &[data-category='CHART'], &[data-category='FARM RUNS'],
+    &[data-category='PATCH NOTES'], &[data-category='PLAYOFFS'], &[data-category='QUIZ'],
+    &[data-category='STANDINGS'], &[data-category='THEME'] {
         background: #ede9fe;
         color: #5b21b6;
     }
 
-    &[data-category='Jira'] {
+    /* the catch-all, kept apart from the areas above in plain grey */
+    &[data-category='MISC'] {
+        background: #e5e7eb;
+        color: #374151;
+    }
+
+    &[data-category='JIRA'] {
         background: #e0f2fe;
         color: #075985;
     }
 
-    &[data-category='server'] {
+    &[data-category='SERVER'] {
         background: #ccfbf1;
         color: #115e59;
     }
 
-    &[data-category='test'] {
+    &[data-category='TEST'] {
         background: #ffe4e6;
         color: #9f1239;
     }

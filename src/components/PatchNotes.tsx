@@ -1,12 +1,19 @@
 import type {Element, ElementContent, Root, RootContent} from 'hast'
 import Markdown, {type Components} from 'react-markdown'
 import {patchNotes} from '@/lib/patchNotes.ts'
+import patchNoteLabels from '@/lib/patchNoteLabels.json'
 
-// The notes mark which repo a change came from with an inline-code label at the start of a bullet
-// (`client`, `server`, `client + server`). Those exact labels render as grey pills, and a code span
-// holding only a ticket id renders as a ticket pill; any other inline code is left as ordinary code.
-const REPO_LABELS = new Set(['client', 'server', 'client + server'])
+// Each bullet starts with an inline-code label naming the area it touches: a client component from the
+// NHL Stats Jira space (`CHART`), `SERVER`, or several joined by " + " (`CHART + SERVER`). A label whose
+// every name is in patchNoteLabels.json renders as one grey pill per name, and a code span holding only a
+// ticket id renders as a ticket pill; any other inline code is left as ordinary code.
+const LABELS = new Set(patchNoteLabels.map(label => label.name))
 const CATEGORIES = new Set(['new', 'improved', 'fixed', 'misc'])
+
+function labelNames(text: string): string[] | null {
+    const names = text.split(' + ')
+    return names.every(name => LABELS.has(name)) ? names : null
+}
 
 // Jira ticket ids, bare (NHL-86) or bracketed ([NHL-86]), render as orange pills showing the bare id.
 const TICKET = /\[(NHL|DSH)-\d+]|\bNHL-\d+\b/g
@@ -29,15 +36,49 @@ function ticketPills(text: string): ElementContent[] {
     return out
 }
 
-// Rehype plugin: splits ticket ids out of text nodes, leaving code and links alone.
+const CODE_TICKET = /^\[?NHL-\d+]?$/
+const isBlank = (node: RootContent) => node.type === 'text' && node.value.trim() === ''
+
+// A node that renders as a pill: a ticket pill, a code span the code() renderer below turns into label or
+// ticket pills, or bold/italic wrapping a single pill (**[NHL-29]**).
+function isPill(node: RootContent): boolean {
+    if (node.type !== 'element') return false
+    const classes = node.properties.className
+    if (node.tagName === 'span' && Array.isArray(classes) && classes.includes('patch-notes-ticket')) return true
+    if (node.tagName === 'code') {
+        const [text] = node.children
+        return node.children.length === 1 && text.type === 'text' && (labelNames(text.value) !== null || CODE_TICKET.test(text.value))
+    }
+    if (node.tagName === 'strong' || node.tagName === 'em') {
+        const content = node.children.filter(child => !isBlank(child))
+        return content.length === 1 && isPill(content[0])
+    }
+    return false
+}
+
+// Pills that follow one another are spaced only by a gap of their own (the label pill's margin-right),
+// so drop the typed whitespace between them, and give a ticket pill followed by another pill the same gap.
+function tightenPills(children: RootContent[]): RootContent[] {
+    const out = children.filter((child, i) =>
+        !(isBlank(child) && i > 0 && i < children.length - 1 && isPill(children[i - 1]) && isPill(children[i + 1])))
+    out.forEach((child, i) => {
+        if (child.type !== 'element' || !isPill(child) || !out[i + 1] || !isPill(out[i + 1])) return
+        const classes = child.properties.className
+        child.properties.className = [...(Array.isArray(classes) ? classes : []), 'patch-notes-pill-gap']
+    })
+    return out
+}
+
+// Rehype plugin: splits ticket ids out of text nodes, leaving code and links alone, then evens out the
+// spacing between neighboring pills.
 function rehypeTicketPills() {
     const visit = (node: Root | Element) => {
         const children: RootContent[] = node.children
-        node.children = children.flatMap((child): RootContent[] => {
+        node.children = tightenPills(children.flatMap((child): RootContent[] => {
             if (child.type === 'text') return ticketPills(child.value)
             if (child.type === 'element' && !NO_TICKET_PILLS.has(child.tagName)) visit(child)
             return [child]
-        }) as Element['children']
+        })) as Element['children']
     }
     return (tree: Root) => visit(tree)
 }
@@ -46,9 +87,11 @@ const rehypePlugins = [rehypeTicketPills]
 const markdownComponents: Components = {
     code({children, className}) {
         if (typeof children === 'string') {
-            if (REPO_LABELS.has(children)) return <span className='patch-notes-tag'>{children}</span>
-            if (/^\[?NHL-\d+]?$/.test(children)) {
-                return <span className='patch-notes-ticket'>{children.replace(/^\[|]$/g, '')}</span>
+            const names = labelNames(children)
+            if (names) return <>{names.map(name => <span key={name} className='patch-notes-tag'>{name}</span>)}</>
+            if (CODE_TICKET.test(children)) {
+                const classes = ['patch-notes-ticket', className].filter(Boolean).join(' ')
+                return <span className={classes}>{children.replace(/^\[|]$/g, '')}</span>
             }
         }
         return <code className={className}>{children}</code>
