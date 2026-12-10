@@ -25,7 +25,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {CATCH_ALL_LABEL, formatLabel, LABEL_NAMES, labelsForClientCommit, SERVER_LABEL} from './patch-note-labels.mjs'
+import {CATCH_ALL_LABEL, formatLabel, LABEL_NAMES, labelsForClientCommit, orderPills, SERVER_LABEL} from './patch-note-labels.mjs'
 
 const NOTES_DIR = 'patch-notes'
 const SERVER_DIR = process.env.SERVER_DIR ?? '../nhl_stats_server_fastapi'
@@ -263,7 +263,7 @@ function summarize(clientCommits, serverCommits, voiceExample) {
 
 // The label the author wrote at the start of a change: one or more backticked spans of known label names, in any
 // case, such as `quiz`, `server` `jira` or `QUIZ + JIRA`. It overrides the labels the commit's files would give.
-// Returns the label (uppercased, in the author's order) and the text after it, or null when there is none.
+// Returns the label (uppercased; orderPills sorts it later) and the text after it, or null when there is none.
 function authorLabel(bullet) {
     const names = []
     let rest = bullet
@@ -335,7 +335,9 @@ const target = draft ?? (published.name === `${today}.md` ? published : null)
 const name = target?.name ?? `${today}.md`
 
 // With an open draft, cursors advance even when no bullets were added.
-const body = target && notes ? mergeNotes(target.body, notes) : target?.body ?? notes
+const merged = target && notes ? mergeNotes(target.body, notes) : target?.body ?? notes
+// Every bullet's pills end up in order (labels, then tickets, each alphabetically), hand-edited ones included.
+const body = merged.replace(/^- (.*)$/gm, (line, bullet) => `- ${orderPills(bullet)}`)
 // The page builds the title from the date, so only a hand-written title is carried forward.
 const meta = {
     ...(target?.meta.title ? {title: target.meta.title} : {}),
