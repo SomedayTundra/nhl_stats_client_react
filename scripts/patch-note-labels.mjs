@@ -14,7 +14,6 @@ import path from 'node:path'
 
 export const LABELS = JSON.parse(readFileSync('src/lib/patchNoteLabels.json', 'utf8'))
 export const LABEL_NAMES = new Set(LABELS.map(label => label.name))
-export const LABEL_ORDER = LABELS.map(label => label.name)
 export const CATCH_ALL_LABEL = 'MISC'
 export const SERVER_LABEL = 'SERVER'
 
@@ -88,11 +87,11 @@ export function labelsForFile(file) {
     return labels
 }
 
-/** Puts label names in patchNoteLabels.json's order and drops MISC when any other client label is present. */
+/** Sorts label names alphabetically and drops MISC when any other client label is present. */
 export function orderLabels(labels) {
     const set = new Set(labels)
     if ([...set].some(name => name !== CATCH_ALL_LABEL && name !== SERVER_LABEL)) set.delete(CATCH_ALL_LABEL)
-    return LABEL_ORDER.filter(name => set.has(name))
+    return [...set].sort(byName)
 }
 
 /**
@@ -112,3 +111,38 @@ export function labelsForClientCommit(files, {themeBump = false} = {}) {
 }
 
 export const formatLabel = labels => `\`${orderLabels(labels).join(' + ')}\``
+
+// Alphabetical, but numbers within a name compare as numbers, so NHL-9 sorts before NHL-55.
+const byName = (a, b) => a.localeCompare(b, 'en', {numeric: true})
+
+const LEADING_LABEL = /^`([^`]+)`(\s*)/
+const LEADING_TICKET = /^(\*\*|\*|)\[([A-Z]+-\d+)]\1(\s*)/
+
+/**
+ * Puts the pills at the start of a bullet's text (without its "- ") in order: one label with every name
+ * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. Names are sorted as written: MISC is
+ * not dropped, since a label written by hand says what its author meant. Text after the pills is left alone.
+ */
+export function orderPills(bullet) {
+    const names = []
+    let rest = bullet
+    for (let m; (m = rest.match(LEADING_LABEL));) {
+        const parts = m[1].split('+').map(name => name.trim())
+        if (!parts.every(name => LABEL_NAMES.has(name))) break
+        names.push(...parts)
+        rest = rest.slice(m[0].length)
+    }
+    const tickets = [], gaps = []
+    for (let m; (m = rest.match(LEADING_TICKET));) {
+        tickets.push({id: m[2], text: m[0].trimEnd()})
+        gaps.push(m[3])
+        rest = rest.slice(m[0].length)
+    }
+    if (names.length === 0 && tickets.length === 0) return bullet
+    tickets.sort((a, b) => byName(a.id, b.id))
+    const label = names.length ? [`\`${[...new Set(names)].sort(byName).join(' + ')}\``] : []
+    const pills = [...label, ...tickets.map(ticket => ticket.text)]
+    // Between tickets keep the spacing they had ([NHL-1][NHL-2] stays tight); anything else gets one space.
+    return pills.map((pill, i) => pill + (i === pills.length - 1 ? '' : i >= label.length ? gaps[i - label.length] : ' ')).join('')
+        + (rest ? ' ' + rest : '')
+}
