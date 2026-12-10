@@ -225,6 +225,8 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '  {S2}, ... for server commits. Start every bullet with the ids of every commit its text comes',
         '  from, in braces and separated by spaces, followed by a space: "- {C2} The table now ..." or',
         '  "- {C3 S1} ...". Write nothing else before the text: the ids are replaced with labels later.',
+        '- A change whose text starts with component names in backticks, such as `quiz` or',
+        '  `server` `jira`, keeps them as written, right after the commit ids: "- {C2} `quiz` The ...".',
         '- Keep Jira ticket ids, written as [NHL-55] right after the commit ids. Drop "no Jira" in any',
         '  capitalization, with or without square brackets: [no JIRA], no Jira, [No Jira], etc.',
         '- Output only the Markdown. No title, no frontmatter, no preamble.',
@@ -259,10 +261,19 @@ function summarize(clientCommits, serverCommits, voiceExample) {
     return labelBullets(text, clientCommits, serverCommits)
 }
 
-// True when a bullet's text already starts with a label made only of known names.
-function hasLabel(bullet) {
-    const match = bullet.match(/^`([^`]+)` /)
-    return Boolean(match) && match[1].split(' + ').every(name => LABEL_NAMES.has(name))
+// The label the author wrote at the start of a change: one or more backticked spans of known label names, in any
+// case, such as `quiz`, `server` `jira` or `QUIZ + JIRA`. It overrides the labels the commit's files would give.
+// Returns the label (uppercased, in the author's order) and the text after it, or null when there is none.
+function authorLabel(bullet) {
+    const names = []
+    let rest = bullet
+    for (let span; (span = rest.match(/^`([^`]+)`\s*/));) {
+        const parts = span[1].split('+').map(name => name.trim().toUpperCase())
+        if (!parts.every(name => LABEL_NAMES.has(name))) break
+        names.push(...parts)
+        rest = rest.slice(span[0].length)
+    }
+    return names.length > 0 ? {label: `\`${[...new Set(names)].join(' + ')}\``, rest} : null
 }
 
 const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)}\s*/
@@ -270,6 +281,7 @@ const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)}\s*/
 // The model starts each bullet with the ids of the commits it draws on ({C2 S1}); those become the bullet's label:
 // every label its client commits' files earn, plus SERVER for any server commit. A bullet without usable ids gets
 // MISC (client commits only) or SERVER (server only), and is left for hand-labeling when both repos have commits.
+// A label the author wrote at the start of the change (see authorLabel) wins over all of that.
 function labelBullets(text, clientCommits, serverCommits) {
     const labelsOf = {}
     clientCommits.forEach((commit, i) => { labelsOf[`C${i + 1}`] = clientCommitLabels(commit) })
@@ -278,13 +290,14 @@ function labelBullets(text, clientCommits, serverCommits) {
 
     return text.replace(/^- (.*)$/gm, (line, bullet) => {
         const ids = bullet.match(COMMIT_IDS)
+        if (ids) bullet = bullet.slice(ids[0].length)
+        const own = authorLabel(bullet)
+        if (own) return `- ${own.label} ${own.rest}`
         if (ids) {
             const labels = ids[1].split(/[\s,]+/).flatMap(id => labelsOf[id] ?? [])
-            const rest = bullet.slice(ids[0].length)
-            if (labels.length > 0) return `- ${formatLabel(labels)} ${rest}`
-            bullet = rest
+            if (labels.length > 0) return `- ${formatLabel(labels)} ${bullet}`
         }
-        if (hasLabel(bullet) || !fallback) return `- ${bullet}`
+        if (!fallback) return `- ${bullet}`
         return `- \`${fallback}\` ${bullet}`
     })
 }
