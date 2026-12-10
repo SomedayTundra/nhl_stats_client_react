@@ -22,7 +22,7 @@
 //      GITHUB_OUTPUT (set by Actions; receives changed=true|false, plus file, branch, and date).
 
 import {execFileSync} from 'node:child_process'
-import {appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {CATCH_ALL_LABEL, formatLabel, LABEL_NAMES, labelsForClientCommit, SERVER_LABEL} from './patch-note-labels.mjs'
@@ -84,10 +84,49 @@ function draftOn(ref) {
         const text = git('.', 'show', `${ref}:${NOTES_DIR}/${name}`)
         const local = path.join(NOTES_DIR, name)
         if (!existsSync(local) || readFileSync(local, 'utf8').trim() !== text.trim()) {
-            return {name, ...parseNote(text)}
+            return {name, ref, ...parseNote(text)}
         }
     }
     return null
+}
+
+// A draft that edits a note main already has (a day with published notes) carries its own copy of that note's
+// text. Main can change the note afterwards (a label fixed by hand), and the next run writes the draft's copy back
+// out, so without this the PR would quietly undo main's edit. The draft's text is main's note as of the draft's
+// clientToSha cursor (main's HEAD the last time the draft was written) plus its own changes, so that version is the
+// base of a three-way merge of the body: lines only main changed since take main's version, lines only the draft
+// changed (hand edits in the PR) keep the draft's, and where both changed the same lines the draft's version wins,
+// with a warning in the log. (The branch's fork point won't do as the base: each run rebuilds the branch on top of
+// main's latest commit.)
+function withMainEdits(draft) {
+    const local = path.join(NOTES_DIR, draft.name)
+    if (!existsSync(local) || !draft.meta.clientToSha) return draft
+    const mainBody = parseNote(readFileSync(local, 'utf8')).body
+    let baseBody = ''
+    try {
+        baseBody = parseNote(git('.', 'show', `${draft.meta.clientToSha}:${NOTES_DIR}/${draft.name}`)).body
+    } catch {
+        // main had no such note at the draft's cursor; everything main has is new to the draft
+    }
+    if (mainBody.trim() === baseBody.trim()) return draft
+
+    // git merge-file calls changes to neighboring lines a conflict, and the draft's new bullets usually land right
+    // next to a line main fixed. A separator after every line keeps such changes apart, so only edits to the same
+    // line conflict; it's taken back out after.
+    const SEPARATOR = '\u0001'
+    const spread = body => `${body.trim().split(/\r?\n/).map(line => `${line}\n${SEPARATOR}`).join('\n')}\n`
+    const dir = mkdtempSync(path.join(tmpdir(), 'patch-notes-merge-'))
+    const files = {draft: draft.body, base: baseBody, main: mainBody}
+    for (const [key, body] of Object.entries(files)) writeFileSync(path.join(dir, key), spread(body))
+    let merged
+    try {
+        merged = git(dir, 'merge-file', '-p', 'draft', 'base', 'main')
+    } catch {
+        // exit status is the number of conflicts; resolve them in the draft's favor
+        console.warn(`${draft.name}: main and the draft both changed the same lines; keeping the draft's version of those`)
+        merged = git(dir, 'merge-file', '-p', '--ours', 'draft', 'base', 'main')
+    }
+    return {...draft, body: merged.split('\n').filter(line => line !== SEPARATOR).join('\n')}
 }
 
 // Every open draft, one per day, oldest first.
@@ -226,7 +265,7 @@ function hasLabel(bullet) {
     return Boolean(match) && match[1].split(' + ').every(name => LABEL_NAMES.has(name))
 }
 
-const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)\}\s*/
+const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)}\s*/
 
 // The model starts each bullet with the ids of the commits it draws on ({C2 S1}); those become the bullet's label:
 // every label its client commits' files earn, plus SERVER for any server commit. A bullet without usable ids gets
@@ -254,7 +293,8 @@ const today = new Intl.DateTimeFormat('en-CA', {timeZone: TIME_ZONE}).format(new
 const published = latestPublished()
 const drafts = openDrafts()
 // Only today's draft is added to. An older one stays as it is, waiting to be merged.
-const draft = drafts.find(d => d.name === `${today}.md`) ?? null
+const todaysDraft = drafts.find(d => d.name === `${today}.md`)
+const draft = todaysDraft ? withMainEdits(todaysDraft) : null
 // Commits are taken from wherever the newest note, draft or published, leaves off. A draft wins a
 // tie with the published file for its day, since it's that file plus more.
 const newestDraft = drafts.at(-1)
