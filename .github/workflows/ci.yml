@@ -33,3 +33,6 @@ jobs:
 
       # fail if there are any lint warnings
       - run: npm run lint -- --max-warnings 0
+
+      # fail if any file earns no patch-note label (see scripts/patch-note-labels.mjs)
+      - run: npm run check:patch-note-labels

@@ -25,6 +25,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
+import {CATCH_ALL_LABEL, formatLabel, LABEL_NAMES, labelsForClientCommit, SERVER_LABEL} from './patch-note-labels.mjs'
 
 const NOTES_DIR = 'patch-notes'
 const SERVER_DIR = process.env.SERVER_DIR ?? '../nhl_stats_server_fastapi'
@@ -36,11 +37,6 @@ const TIME_ZONE = process.env.PATCH_NOTES_TZ ?? 'America/Chicago'
 const MODEL = process.env.PATCH_NOTES_MODEL ?? 'sonnet'
 const NOTE_FILE = /^\d{4}-\d{2}-\d{2}\.md$/
 const SECTION_ORDER = ['new', 'improved', 'fixed', 'misc']
-// The bullet labels the page renders as pills (PatchNotes.tsx reads the same file). Client changes are
-// labelled by area, matching the NHL Stats Jira space's components; server changes are `SERVER`.
-const LABELS = JSON.parse(readFileSync('src/lib/patchNoteLabels.json', 'utf8'))
-const LABEL_NAMES = new Set(LABELS.map(label => label.name))
-const CLIENT_FALLBACK_LABEL = 'MISC'
 
 const git = (cwd, ...args) => execFileSync('git', args, {cwd, encoding: 'utf8'}).trim()
 
@@ -140,17 +136,28 @@ function mergeNotes(existing, added) {
 
 // Non-merge commits after `since`, oldest first, with duplicate subjects collapsed (this history
 // has several commits cherry-picked onto main under a second SHA). Client commits that only touch
-// patch-notes/ are left out so a merged draft is never summarized into the next one.
+// patch-notes/ are left out so a merged draft is never summarized into the next one. Each one is
+// {sha, text: 'date message', files: [paths it touched]}.
 function commitsSince(cwd, since, excludeNotes) {
-    const args = ['log', '--no-merges', '--reverse', '--format=%as %s%n%b%x1e', `${since}..HEAD`]
+    const args = ['log', '--no-merges', '--reverse', '--name-only', '--format=%x1e%H%x1f%as %s%n%b%x1f', `${since}..HEAD`]
     if (excludeNotes) args.push('--', '.', `:!${NOTES_DIR}`)
     const seen = new Set()
-    return git(cwd, ...args).split('\x1e').map(entry => entry.trim()).filter(entry => {
-        const subject = entry.split('\n')[0].slice(11)
-        if (!entry || seen.has(subject)) return false
+    return git(cwd, ...args).split('\x1e').filter(entry => entry.trim()).flatMap(entry => {
+        const [sha, message, fileList] = entry.split('\x1f')
+        const text = message.trim()
+        const subject = text.split('\n')[0].slice(11)
+        if (seen.has(subject)) return []
         seen.add(subject)
-        return true
+        return [{sha: sha.trim(), text, files: fileList.split('\n').map(file => file.trim()).filter(Boolean)}]
     })
+}
+
+// A client commit's labels, from the files it touched (see patch-note-labels.mjs). A commit that changed which
+// @somedaytundra/theme release package.json pins is a THEME change too.
+function clientCommitLabels(commit) {
+    const themeBump = commit.files.includes('package.json')
+        && /^[-+].*somedaytundra_theme/m.test(git('.', 'show', '--format=', '-U0', commit.sha, '--', 'package.json'))
+    return labelsForClientCommit(commit.files, {themeBump})
 }
 
 function summarize(clientCommits, serverCommits, voiceExample) {
@@ -175,21 +182,19 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '  deployment plumbing. Every commit belongs under some heading; none are left out.',
         '- When a server change and a client change describe the same feature, they share one',
         '  bullet, holding both texts as written.',
-        '- Start every bullet with a label, as inline code followed by a space, naming the part of the',
-        '  app the change touches. Choose from these labels, writing each exactly as shown:',
-        ...LABELS.map(label => `  - \`${label.name}\`: ${label.description}`),
-        '  A client commit gets the label of the page or area it changes, or `MISC` when none fits;',
-        '  a server commit gets `SERVER`. When a bullet touches several, join them with " + " inside',
-        '  one code span, e.g. "- `CHART + SERVER` The chart now ..." or "- `STANDINGS + CHART` ...".',
-        '- Keep Jira ticket ids, written as [NHL-55] right after the label. Drop "no Jira" in any',
+        '- Each commit you are given has an id in braces: {C1}, {C2}, ... for client commits and {S1},',
+        '  {S2}, ... for server commits. Start every bullet with the ids of every commit its text comes',
+        '  from, in braces and separated by spaces, followed by a space: "- {C2} The table now ..." or',
+        '  "- {C3 S1} ...". Write nothing else before the text: the ids are replaced with labels later.',
+        '- Keep Jira ticket ids, written as [NHL-55] right after the commit ids. Drop "no Jira" in any',
         '  capitalization, with or without square brackets: [no JIRA], no Jira, [No Jira], etc.',
         '- Output only the Markdown. No title, no frontmatter, no preamble.',
         style && `\nHouse style, which overrides the above where they disagree:\n${style}`,
         voiceExample && `\nThe most recently published notes, as an example of the format (take the wording from the commits, not from these):\n${voiceExample}`,
     ].filter(Boolean).join('\n')
 
-    const list = (label, commits) => commits.length
-        ? `${label} commits (date, then message):\n${commits.map(c => `- ${c.replace(/\n+/g, ' ')}`).join('\n')}`
+    const list = (label, prefix, commits) => commits.length
+        ? `${label} commits (id, date, then message):\n${commits.map((c, i) => `- {${prefix}${i + 1}} ${c.text.replace(/\n+/g, ' ')}`).join('\n')}`
         : ''
     // Claude Code in print mode, as a plain completion: no tools, one turn, and run from a temp dir
     // so it doesn't pick up this repo's CLAUDE.md as context.
@@ -202,7 +207,7 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '--output-format', 'json',
     ], {
         cwd: tmpdir(),
-        input: [list('Client (web app)', clientCommits), list('Server (API and data)', serverCommits)]
+        input: [list('Client (web app)', 'C', clientCommits), list('Server (API and data)', 'S', serverCommits)]
             .filter(Boolean).join('\n\n'),
         encoding: 'utf8',
         maxBuffer: 16 * 1024 * 1024,
@@ -221,12 +226,28 @@ function hasLabel(bullet) {
     return Boolean(match) && match[1].split(' + ').every(name => LABEL_NAMES.has(name))
 }
 
-// The model labels each bullet. When only one repo has commits, a bullet the model left unlabeled
-// gets `SERVER` (server only) or the client catch-all, `MISC` (client only), here.
+const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)\}\s*/
+
+// The model starts each bullet with the ids of the commits it draws on ({C2 S1}); those become the bullet's label:
+// every label its client commits' files earn, plus SERVER for any server commit. A bullet without usable ids gets
+// MISC (client commits only) or SERVER (server only), and is left for hand-labeling when both repos have commits.
 function labelBullets(text, clientCommits, serverCommits) {
-    if (clientCommits.length > 0 && serverCommits.length > 0) return text
-    const label = clientCommits.length > 0 ? CLIENT_FALLBACK_LABEL : 'SERVER'
-    return text.replace(/^- (.*)$/gm, (line, bullet) => hasLabel(bullet) ? line : `- \`${label}\` ${bullet}`)
+    const labelsOf = {}
+    clientCommits.forEach((commit, i) => { labelsOf[`C${i + 1}`] = clientCommitLabels(commit) })
+    serverCommits.forEach((_, i) => { labelsOf[`S${i + 1}`] = [SERVER_LABEL] })
+    const fallback = clientCommits.length === 0 ? SERVER_LABEL : serverCommits.length === 0 ? CATCH_ALL_LABEL : null
+
+    return text.replace(/^- (.*)$/gm, (line, bullet) => {
+        const ids = bullet.match(COMMIT_IDS)
+        if (ids) {
+            const labels = ids[1].split(/[\s,]+/).flatMap(id => labelsOf[id] ?? [])
+            const rest = bullet.slice(ids[0].length)
+            if (labels.length > 0) return `- ${formatLabel(labels)} ${rest}`
+            bullet = rest
+        }
+        if (hasLabel(bullet) || !fallback) return `- ${bullet}`
+        return `- \`${fallback}\` ${bullet}`
+    })
 }
 
 const today = new Intl.DateTimeFormat('en-CA', {timeZone: TIME_ZONE}).format(new Date())

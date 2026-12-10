@@ -1,15 +1,71 @@
 [
-    {"name": "STANDINGS", "description": "the Standings page: the daily standings table and its date picker"},
-    {"name": "CHART", "description": "the Chart page: the standings chart, its stat, line-type and date-range controls, and its team logos"},
-    {"name": "PLAYOFFS", "description": "the Playoffs page: the bracket and the wildcard standings"},
-    {"name": "QUIZ", "description": "the League Shape Quiz page"},
-    {"name": "JIRA", "description": "the Jira page, the read-only view of the NHL Stats Jira space"},
-    {"name": "PATCH NOTES", "description": "the Patch Notes page and the workflow that drafts patch notes"},
-    {"name": "FARM RUNS", "description": "the Farm Runs page"},
-    {"name": "AUTH", "description": "signing in: the Clerk sign-in card and syncing sign-ins or settings to the account"},
-    {"name": "THEME", "description": "the SomedayTundra theme: colors, light and dark (Glacier Forest and Aurora) styling, theme package bumps"},
-    {"name": "CI/CD", "description": "builds, GitHub Actions, deployments, Vercel and Node versions"},
-    {"name": "TEST", "description": "automated tests"},
-    {"name": "MISC", "description": "client changes that fit none of the labels above, such as refactors, dependencies, shared controls and repo housekeeping"},
-    {"name": "SERVER", "description": "any change from the server (API and data) commits"}
+    {
+        "name": "STANDINGS",
+        "description": "the Standings page: the daily standings table and its date picker",
+        "roots": ["src/components/TeamStandingsTable.tsx"]
+    },
+    {
+        "name": "CHART",
+        "description": "the Chart page: the standings chart, its stat, line-type and date-range controls, and its team logos",
+        "roots": ["src/components/TeamStandingsChart.tsx"]
+    },
+    {
+        "name": "PLAYOFFS",
+        "description": "the Playoffs page: the bracket and the wildcard standings",
+        "roots": ["src/components/Playoffs.tsx"]
+    },
+    {
+        "name": "QUIZ",
+        "description": "the League Shape Quiz page",
+        "roots": ["src/components/LeagueShapeQuiz.tsx"]
+    },
+    {
+        "name": "JIRA",
+        "description": "the Jira page, the read-only view of the NHL Stats Jira space",
+        "roots": ["src/components/JiraIssues.tsx"]
+    },
+    {
+        "name": "PATCH NOTES",
+        "description": "the Patch Notes page and the workflow that drafts patch notes",
+        "roots": ["src/components/PatchNotes.tsx", "scripts/draft-patch-notes.mjs", "scripts/check-patch-note-labels.mjs"],
+        "paths": ["patch-notes/**", ".github/workflows/patch-notes-draft.yml"]
+    },
+    {
+        "name": "FARM RUNS",
+        "description": "the Farm Runs page",
+        "roots": ["src/components/FarmRuns.tsx"]
+    },
+    {
+        "name": "AUTH",
+        "description": "signing in: the Clerk sign-in card and syncing sign-ins or settings to the account",
+        "roots": ["src/components/auth/AuthCard.tsx", "src/components/auth/ClerkThemedProvider.tsx"]
+    },
+    {
+        "name": "THEME",
+        "description": "the SomedayTundra theme: colors, light and dark (Glacier Forest and Aurora) styling, theme package bumps",
+        "paths": ["src/index.css"]
+    },
+    {
+        "name": "CI/CD",
+        "description": "builds, GitHub Actions, deployments, Vercel and Node versions",
+        "paths": [".github/**", "api/**", "vercel.json", ".nvmrc", ".npmrc"]
+    },
+    {
+        "name": "TEST",
+        "description": "automated tests",
+        "paths": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"]
+    },
+    {
+        "name": "MISC",
+        "description": "client changes that fit none of the labels above, such as refactors, dependencies, shared controls and repo housekeeping",
+        "paths": [
+            "*", "public/**", "src/assets/**", "src/components/ui/**",
+            "src/main.tsx", "src/App.tsx", "src/router.tsx", "src/vite-env.d.ts",
+            "src/components/NavBar.tsx", "src/components/NotFound.tsx"
+        ]
+    },
+    {
+        "name": "SERVER",
+        "description": "any change from the server (API and data) commits"
+    }
 ]

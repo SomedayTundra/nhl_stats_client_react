@@ -1,0 +1,114 @@
+// Works out which patch-note labels (the NHL Stats Jira space's components) a client commit gets from the files it
+// touched. Used by draft-patch-notes.mjs, and checked by check-patch-note-labels.mjs. Run from the client repo root.
+//
+// Each label in src/lib/patchNoteLabels.json can have:
+//   roots: a page's top-level component(s). Every file a root imports, directly or not, gets the label, so a file
+//          shared by several pages (SeasonSelect, TeamLogo, ui/select) gets every one of those pages' labels.
+//   paths: glob patterns (repo-relative; * stays within a folder, ** crosses folders) for files the import graph
+//          doesn't reach, such as index.css, workflows and config.
+// MISC is the catch-all: it's dropped whenever a file set also earned some other client label.
+// Server commits aren't classified here: every server file is SERVER.
+
+import {existsSync, readFileSync, statSync} from 'node:fs'
+import path from 'node:path'
+
+export const LABELS = JSON.parse(readFileSync('src/lib/patchNoteLabels.json', 'utf8'))
+export const LABEL_NAMES = new Set(LABELS.map(label => label.name))
+export const LABEL_ORDER = LABELS.map(label => label.name)
+export const CATCH_ALL_LABEL = 'MISC'
+export const SERVER_LABEL = 'SERVER'
+
+function globToRegExp(glob) {
+    let source = ''
+    for (let i = 0; i < glob.length; i++) {
+        const char = glob[i]
+        if (char === '*' && glob[i + 1] === '*') {
+            const slash = glob[i + 2] === '/'
+            source += slash ? '(?:.*/)?' : '.*'
+            i += slash ? 2 : 1
+        } else if (char === '*') {
+            source += '[^/]*'
+        } else {
+            source += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        }
+    }
+    return new RegExp(`^${source}$`)
+}
+
+const PATH_RULES = LABELS.flatMap(label => (label.paths ?? []).map(glob => ({label: label.name, pattern: globToRegExp(glob)})))
+
+// Local imports only: '@/x' (src/x) and relative paths, with or without an extension.
+const IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]/g
+const EXTENSIONS = ['', '.ts', '.tsx', '.js', '.mjs', '.json', '/index.ts', '/index.tsx']
+
+function resolveImport(fromFile, spec) {
+    let base
+    if (spec.startsWith('@/')) base = `src/${spec.slice(2)}`
+    else if (spec.startsWith('./') || spec.startsWith('../')) base = path.posix.join(path.posix.dirname(fromFile), spec)
+    else return null
+    const file = EXTENSIONS.map(ext => base + ext).find(candidate => existsSync(candidate) && statSync(candidate).isFile())
+    return file ?? null
+}
+
+function importsOf(file) {
+    if (!/\.(?:ts|tsx|js|mjs)$/.test(file) || !existsSync(file)) return []
+    return [...readFileSync(file, 'utf8').matchAll(IMPORT)]
+        .map(match => resolveImport(file, match[1]))
+        .filter(Boolean)
+}
+
+// file -> labels it earns through the import graph, built once from the working tree.
+let rootLabels = null
+function labelsFromRoots() {
+    if (rootLabels) return rootLabels
+    rootLabels = new Map()
+    for (const label of LABELS) {
+        for (const root of label.roots ?? []) {
+            const seen = new Set()
+            const stack = [root]
+            while (stack.length) {
+                const file = stack.pop()
+                if (seen.has(file) || !existsSync(file)) continue
+                seen.add(file)
+                stack.push(...importsOf(file))
+            }
+            for (const file of seen) {
+                if (!rootLabels.has(file)) rootLabels.set(file, new Set())
+                rootLabels.get(file).add(label.name)
+            }
+        }
+    }
+    return rootLabels
+}
+
+/** The labels one client file earns, before MISC is dropped; empty if nothing claims it. */
+export function labelsForFile(file) {
+    const labels = new Set(labelsFromRoots().get(file) ?? [])
+    for (const rule of PATH_RULES) if (rule.pattern.test(file)) labels.add(rule.label)
+    return labels
+}
+
+/** Puts label names in patchNoteLabels.json's order and drops MISC when any other client label is present. */
+export function orderLabels(labels) {
+    const set = new Set(labels)
+    if ([...set].some(name => name !== CATCH_ALL_LABEL && name !== SERVER_LABEL)) set.delete(CATCH_ALL_LABEL)
+    return LABEL_ORDER.filter(name => set.has(name))
+}
+
+/**
+ * Labels for a client commit, from the files it touched. A file nothing claims (for instance one deleted since)
+ * counts as MISC. `themeBump` is true when the commit changed which version of @somedaytundra/theme is used: that's
+ * a THEME change, though it only shows up as package.json and package-lock.json.
+ */
+export function labelsForClientCommit(files, {themeBump = false} = {}) {
+    const labels = new Set()
+    for (const file of files) {
+        const own = labelsForFile(file)
+        if (own.size === 0) labels.add(CATCH_ALL_LABEL)
+        for (const label of own) labels.add(label)
+    }
+    if (themeBump) labels.add('THEME')
+    return orderLabels(labels.size ? labels : [CATCH_ALL_LABEL])
+}
+
+export const formatLabel = labels => `\`${orderLabels(labels).join(' + ')}\``

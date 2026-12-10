@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p .",
+    "check:patch-note-labels": "node scripts/check-patch-note-labels.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
