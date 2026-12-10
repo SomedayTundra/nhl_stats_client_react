@@ -25,7 +25,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {CATCH_ALL_LABEL, formatLabel, LABEL_NAMES, labelsForClientCommit, orderPills, SERVER_LABEL} from './patch-note-labels.mjs'
+import {CATCH_ALL_LABEL, formatLabel, labelsForClientCommit, leadingLabels, orderPills, pillsFor, SERVER_LABEL} from './patch-note-labels.mjs'
 
 const NOTES_DIR = 'patch-notes'
 const SERVER_DIR = process.env.SERVER_DIR ?? '../nhl_stats_server_fastapi'
@@ -263,17 +263,11 @@ function summarize(clientCommits, serverCommits, voiceExample) {
 
 // The label the author wrote at the start of a change: one or more backticked spans of known label names, in any
 // case, such as `quiz`, `server` `jira` or `QUIZ + JIRA`. It overrides the labels the commit's files would give.
-// Returns the label (uppercased; orderPills sorts it later) and the text after it, or null when there is none.
+// Returns the label as one pill per name (uppercased; orderPills sorts them later) and the text after it, or null
+// when there is none.
 function authorLabel(bullet) {
-    const names = []
-    let rest = bullet
-    for (let span; (span = rest.match(/^`([^`]+)`\s*/));) {
-        const parts = span[1].split('+').map(name => name.trim().toUpperCase())
-        if (!parts.every(name => LABEL_NAMES.has(name))) break
-        names.push(...parts)
-        rest = rest.slice(span[0].length)
-    }
-    return names.length > 0 ? {label: `\`${[...new Set(names)].join(' + ')}\``, rest} : null
+    const {names, rest} = leadingLabels(bullet, {anyCase: true})
+    return names.length > 0 ? {label: pillsFor([...new Set(names)]), rest} : null
 }
 
 const COMMIT_IDS = /^\{([CS]\d+(?:[\s,]+[CS]\d+)*)}\s*/

@@ -110,7 +110,10 @@ export function labelsForClientCommit(files, {themeBump = false} = {}) {
     return orderLabels(labels.size ? labels : [CATCH_ALL_LABEL])
 }
 
-export const formatLabel = labels => `\`${orderLabels(labels).join(' + ')}\``
+/** Every name in its own backticks, so each renders as its own pill: `CHART` `SERVER`, never `CHART + SERVER`. */
+export const pillsFor = names => names.map(name => `\`${name}\``).join(' ')
+
+export const formatLabel = labels => pillsFor(orderLabels(labels))
 
 // Alphabetical, but numbers within a name compare as numbers, so NHL-9 sorts before NHL-55.
 const byName = (a, b) => a.localeCompare(b, 'en', {numeric: true})
@@ -119,19 +122,34 @@ const LEADING_LABEL = /^`([^`]+)`(\s*)/
 const LEADING_TICKET = /^(\*\*|\*|)\[([A-Z]+-\d+)]\1(\s*)/
 
 /**
- * Puts the pills at the start of a bullet's text (without its "- ") in order: one label with every name
- * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. Names are sorted as written: MISC is
- * not dropped, since a label written by hand says what its author meant. Text after the pills is left alone.
+ * The label names in the backticked spans at the start of a bullet's text, and the text after them. A span may hold
+ * one name or (the old, combined form) several joined by "+"; both count. `combined` is true when any span held more
+ * than one name. Names are matched as written unless `anyCase`, which uppercases them first.
  */
-export function orderPills(bullet) {
+export function leadingLabels(bullet, {anyCase = false} = {}) {
     const names = []
+    let combined = false
     let rest = bullet
     for (let m; (m = rest.match(LEADING_LABEL));) {
-        const parts = m[1].split('+').map(name => name.trim())
+        const parts = m[1].split('+').map(name => anyCase ? name.trim().toUpperCase() : name.trim())
         if (!parts.every(name => LABEL_NAMES.has(name))) break
         names.push(...parts)
+        combined ||= parts.length > 1
         rest = rest.slice(m[0].length)
     }
+    return {names, combined, rest}
+}
+
+/**
+ * Puts the pills at the start of a bullet's text (without its "- ") in order: one pill per label name,
+ * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. A combined `A + B` label is split into
+ * `A` `B`. Names are sorted as written: MISC is not dropped, since a label written by hand says what its author meant.
+ * Text after the pills is left alone.
+ */
+export function orderPills(bullet) {
+    const leading = leadingLabels(bullet)
+    const names = leading.names
+    let rest = leading.rest
     const tickets = [], gaps = []
     for (let m; (m = rest.match(LEADING_TICKET));) {
         tickets.push({id: m[2], text: m[0].trimEnd()})
@@ -140,7 +158,7 @@ export function orderPills(bullet) {
     }
     if (names.length === 0 && tickets.length === 0) return bullet
     tickets.sort((a, b) => byName(a.id, b.id))
-    const label = names.length ? [`\`${[...new Set(names)].sort(byName).join(' + ')}\``] : []
+    const label = [...new Set(names)].sort(byName).map(name => `\`${name}\``)
     const pills = [...label, ...tickets.map(ticket => ticket.text)]
     // Between tickets keep the spacing they had ([NHL-1][NHL-2] stays tight); anything else gets one space.
     return pills.map((pill, i) => pill + (i === pills.length - 1 ? '' : i >= label.length ? gaps[i - label.length] : ' ')).join('')

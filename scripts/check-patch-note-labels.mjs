@@ -2,11 +2,12 @@
 // tell which Jira components a commit touched. Fails listing any file nothing claims: give it a home in
 // src/lib/patchNoteLabels.json (a new page's top-level component goes in that page's `roots`; a file the import graph
 // can't reach goes in some label's `paths`). Run from the client repo root: `npm run check:patch-note-labels`,
-// or with --list to print every file's labels.
+// or with --list to print every file's labels. Also fails on any published-note bullet that joins several labels in
+// one pill (`CHART + SERVER`) instead of giving each its own (`CHART` `SERVER`).
 
 import {execFileSync} from 'node:child_process'
-import {existsSync} from 'node:fs'
-import {LABELS, labelsForFile, orderLabels} from './patch-note-labels.mjs'
+import {existsSync, readFileSync} from 'node:fs'
+import {LABELS, labelsForFile, leadingLabels, orderLabels} from './patch-note-labels.mjs'
 
 const files = execFileSync('git', ['ls-files'], {encoding: 'utf8'}).trim().split('\n')
     // the published notes themselves are never summarized into notes
@@ -24,6 +25,19 @@ for (const file of files) {
     const labels = orderLabels(labelsForFile(file))
     if (labels.length === 0) unclaimed.push(file)
     if (process.argv.includes('--list')) console.log(`${file}\t${labels.join(' + ') || '(none)'}`)
+}
+
+// Every component gets its own pill: a bullet starting with `CHART + SERVER` must be written `CHART` `SERVER`.
+const combined = execFileSync('git', ['ls-files', 'patch-notes'], {encoding: 'utf8'}).trim().split('\n')
+    .filter(file => file.endsWith('.md'))
+    .flatMap(file => readFileSync(file, 'utf8').split(/\r?\n/)
+        .map((line, i) => ({line, at: `${file}:${i + 1}`}))
+        .filter(({line}) => line.startsWith('- ') && leadingLabels(line.slice(2)).combined))
+if (combined.length > 0) {
+    problems.push(
+        'These bullets join several labels in one pill. Give each name its own backticks (`CHART` `SERVER`):',
+        ...combined.map(({line, at}) => `  ${at}: ${line.slice(0, 60)}`),
+    )
 }
 
 if (unclaimed.length > 0) {
