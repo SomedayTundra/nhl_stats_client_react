@@ -8,13 +8,14 @@ import {Card, CardContent} from './ui/card'
 import {type ChartConfig, ChartContainer, ChartTooltip} from './ui/chart'
 
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './ui/select'
-import {ArrowRightLeftIcon} from 'lucide-react'
+import {ArrowRightLeftIcon, EllipsisIcon} from 'lucide-react'
+import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import DatePickerWithNav from '@/components/DatePickerWithNav.tsx'
 import {SeasonSelect} from '@/components/SeasonSelect.tsx'
 import TeamChooser from '@/components/TeamChooser.tsx'
 import {Button} from '@/components/ui/button'
 import {Switch} from '@/components/ui/switch'
-import {Field, FieldGroup, FieldLabel} from '@/components/ui/field.tsx'
+import {Field, FieldLabel} from '@/components/ui/field.tsx'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {deserializeDate, formatApiDateForDisplay, formatDateForApi, limitDateToYesterday, parseApiDateString, serializeDate} from '@/lib/date.ts'
 import {cn} from '@/lib/utils'
@@ -126,6 +127,55 @@ function formatPercent(value: number | string | undefined): string {
 }
 
 
+// NHL-113: the toolbar is always one row. As room runs out it steps through these layouts, each
+// giving up a little more than the one before, and uses the first that fits: the least-used
+// controls fold into the "More" menu one at a time, then the date range drops its label, then its
+// nav buttons fold into wings (hidden under each date, sliding out on hover - see
+// DatePickerWithNav), and last the stat picker joins the menu too.
+type MenuRow = 'stat' | 'lineType' | 'dots' | 'logoSize' | 'iconMode'
+type ToolbarLayout = { dates: 'full-label' | 'full' | 'wings-label' | 'wings', inline: MenuRow[], more: MenuRow[] }
+const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
+    {dates: 'full-label', inline: ['stat', 'lineType', 'dots', 'logoSize', 'iconMode'], more: []},
+    {dates: 'full-label', inline: ['stat', 'lineType', 'dots'], more: ['logoSize', 'iconMode']},
+    {dates: 'full-label', inline: ['stat', 'lineType'], more: ['dots', 'logoSize', 'iconMode']},
+    {dates: 'full-label', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
+    {dates: 'full', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
+    {dates: 'wings-label', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
+    {dates: 'wings', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
+    {dates: 'wings', inline: [], more: ['stat', 'lineType', 'dots', 'logoSize', 'iconMode']},
+]
+// rough natural widths (px) of each toolbar item, used until it has been on screen and measured
+const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
+    season: 210, 'dates:full-label': 735, 'dates:full': 645, 'dates:wings-label': 420, 'dates:wings': 330,
+    teams: 160, stat: 160, lineType: 135, dots: 125, logoSize: 110, iconMode: 42, more: 36,
+}
+// slack so a rounding pixel or two never tips the last item into overlapping the edge
+const TOOLBAR_FIT_SLACK_PX = 8
+
+function toolbarLayoutWidth(layout: ToolbarLayout, widths: Record<string, number>, gap: number): number {
+    const keys = ['season', `dates:${layout.dates}`, 'teams', ...layout.inline, ...(layout.more.length ? ['more'] : [])]
+    return keys.reduce((sum, key) => sum + (widths[key] ?? 0), 0) + gap * (keys.length - 1) + TOOLBAR_FIT_SLACK_PX
+}
+
+// wings open over their neighbors, so the "from" picker's left wing needs room before the window's
+// left edge and the "to" picker's right wing before its right edge. If either would be cut off,
+// neither picker opens its wings. A wing is laid out even while folded, so its width can be read at
+// any time; each picker's group box is just its date button (the wings are absolutely positioned).
+function dateWingsFitWindow(root: HTMLElement): boolean {
+    const groups = root.querySelectorAll<HTMLElement>('[data-wings-group]')
+    if (groups.length !== 2) {
+        return true
+    }
+    const [fromGroup, toGroup] = groups
+    const leftWing = fromGroup.querySelector<HTMLElement>('[data-wing="before"]')
+    const rightWing = toGroup.querySelector<HTMLElement>('[data-wing="after"]')
+    if (leftWing === null || rightWing === null) {
+        return true
+    }
+    return fromGroup.getBoundingClientRect().left - leftWing.offsetWidth >= 0
+        && toGroup.getBoundingClientRect().right + rightWing.offsetWidth <= document.documentElement.clientWidth
+}
+
 type DockedTooltipPanelProps = {
     payload: ChartTooltipPayloadItem[] | null
     label?: string
@@ -150,7 +200,7 @@ function DockedTooltipPanel({payload, label, scrollContainerRef, teamLogoByAbbre
             {/* pinned above the scroll area, so only the rows scroll. The chart's title lives here
                 rather than in a card header, which cost the chart too much height */}
             <div className='shrink-0 border-b px-3 py-2 text-sm'>
-                <div className='font-bold'>{title}</div>
+                <div className='font-bold text-center'>{title}</div>
                 {sorted && sorted.length > 0 && label && (
                     <div className='mt-1 font-medium'>{formatApiDateForDisplay(label)}</div>
                 )}
@@ -275,7 +325,8 @@ export default function TeamStandingsChart() {
     // mouse wheel over the (closed) line-type select steps through lineTypes, mirroring
     // SeasonSelect/EraSelect. Latest-value refs so the native listener can be bound once instead of
     // re-subscribed on every step (setLineType is React-stable, so it needs no ref).
-    const lineTypeWrapperRef = React.useRef<HTMLDivElement | null>(null)
+    // state (a callback ref) so the listener follows the select when the toolbar moves it into the "More" menu
+    const [lineTypeWrapper, setLineTypeWrapper] = React.useState<HTMLDivElement | null>(null)
     const lineTypeOpenRef = React.useRef(false)
     const lineTypeRef = React.useRef(lineType)
     const lineTypeLastStepAtRef = React.useRef(0)
@@ -287,7 +338,7 @@ export default function TeamStandingsChart() {
     // preventDefault the page scroll. Acts only while the dropdown is closed and the pointer is
     // over the control - wheel down picks the next entry in the list, wheel up the previous.
     React.useEffect(() => {
-        const wrapper = lineTypeWrapperRef.current
+        const wrapper = lineTypeWrapper
         if (wrapper === null) {
             return
         }
@@ -316,7 +367,7 @@ export default function TeamStandingsChart() {
 
         wrapper.addEventListener('wheel', handleWheel, {passive: false})
         return () => wrapper.removeEventListener('wheel', handleWheel)
-    }, [setLineType])
+    }, [lineTypeWrapper, setLineType])
 
     // mouse wheel over the (closed) logo-size control steps it up/down, mirroring the line-type
     // combo's wheel support just above. Wheel down shrinks the logos (the common "scroll down =
@@ -507,6 +558,226 @@ export default function TeamStandingsChart() {
             setStatType(value)
         }
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Toolbar controls. Each is built once here; the toolbar below places it either inline or in the
+    // "More" menu, depending on how much room there is. Only one of those places renders at a time,
+    // so each ref'd control is only ever mounted once.
+    // ---------------------------------------------------------------------------------------------
+
+    const seasonControl = <SeasonSelect value={resolvedSeason} onChange={setSeason}/>
+
+    const renderDateRange = ({showLabel, wings, wingsCanOpen}: { showLabel: boolean, wings: boolean, wingsCanOpen: boolean }) => (
+        <div className='flex flex-row items-center gap-2 shrink-0'>
+            {showLabel && <FieldLabel className='justify-start whitespace-nowrap'>Date Range:</FieldLabel>}
+            <DatePickerWithNav id='date-picker-from' date={fromDate} setDate={handleFromDateSelect} tooltip='From' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
+            <ArrowRightLeftIcon className='size-4 shrink-0 text-muted-foreground'/>
+            <DatePickerWithNav id='date-picker-to' date={toDate} setDate={handleToDateSelect} tooltip='To' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
+        </div>
+    )
+
+    const teamControl = <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
+    const statControl = <StatSelector value={statName} onChange={handleStatChange}/>
+
+    const renderLineTypeSelect = () => (
+        <div ref={setLineTypeWrapper} className='flex'>
+            <Select
+                value={lineType}
+                onValueChange={handleLineTypeChange}
+                onOpenChange={(open) => {
+                    lineTypeOpenRef.current = open
+                }}
+            >
+                <SelectTrigger
+                    style={lineTypeInputWidth !== undefined ? {width: `${lineTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}
+                >
+                    <SelectValue placeholder='Select a line type'/>
+                </SelectTrigger>
+                <SelectContent position='popper'>
+                    {lineTypes.map((item) => (
+                        <SelectItem key={item} value={item}>
+                            {item}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+    )
+
+    const lineTypeControl = (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <div className='flex shrink-0'>{renderLineTypeSelect()}</div>
+            </TooltipTrigger>
+            <TooltipContent side='top'>Line Type</TooltipContent>
+        </Tooltip>
+    )
+
+    // a plain Field, not wrapped in a FieldGroup: FieldGroup is a CSS size container
+    // (@container/field-group), so its width ignores its own contents - it measured ~0px, and
+    // "Show Dots" spilled out over whatever the toolbar put next to it (NHL-113)
+    const renderDotsSwitch = (withLabel = true) => (
+        <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
+            <Switch id='show-dots-switch' name='show-dots-switch' checked={showDots} onCheckedChange={setShowDots}/>
+            {withLabel && (
+                <FieldLabel htmlFor='show-dots-switch' className='whitespace-nowrap'>
+                    Show Dots
+                </FieldLabel>
+            )}
+        </Field>
+    )
+
+    const logoSizeStepper = (
+        <div ref={setLogoSizeControls} className='flex items-center gap-2 shrink-0'>
+            <Button variant='outline' size='icon-xs' onClick={handleDecreaseLogoSize} disabled={logoSize <= MIN_LOGO_SIZE} aria-label='Smaller logos'>-</Button>
+            <span className='px-1 tabular-nums'>{logoSize}px</span>
+            <Button variant='outline' size='icon-xs' onClick={handleIncreaseLogoSize} disabled={logoSize >= MAX_LOGO_SIZE} aria-label='Bigger logos'>+</Button>
+        </div>
+    )
+
+    const logoSizeControl = (
+        <Tooltip>
+            <TooltipTrigger asChild>{logoSizeStepper}</TooltipTrigger>
+            <TooltipContent side='top'>Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)</TooltipContent>
+        </Tooltip>
+    )
+
+    const iconModeToggle = (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <button
+                    type='button'
+                    onClick={handleToggleSidebarIconMode}
+                    aria-pressed={sidebarIconMode === 'logo'}
+                    aria-label={sidebarIconMode === 'logo' ? 'Showing team logos in the sidebar' : 'Showing team swatches in the sidebar'}
+                    className={cn(
+                        'flex items-center justify-center shrink-0 rounded-md border border-transparent dark:border-input p-1 hover:bg-accent hover:text-accent-foreground',
+                        sidebarIconMode === 'logo' && 'bg-accent text-accent-foreground',
+                    )}
+                >
+                    {cupChampion ? (
+                        <span className='relative size-8 shrink-0 overflow-hidden rounded-sm'>
+                            <TeamLogo
+                                logo={cupChampion.logoFilename}
+                                logoDark={cupChampion.logoDarkFilename}
+                                fallbackUrl={cupChampion.logoFallbackUrl}
+                                darkFallbackUrl={cupChampion.logoDarkFallbackUrl}
+                                size='1x'
+                                className='absolute inset-0 h-full w-full scale-[1.4] object-contain'
+                            />
+                        </span>
+                    ) : (
+                        <img src={nhlLogoSmall} alt='' className='h-6 w-auto shrink-0'/>
+                    )}
+                </button>
+            </TooltipTrigger>
+            <TooltipContent side='top'>Click to toggle between team swatches and team logos in the sidebar</TooltipContent>
+        </Tooltip>
+    )
+
+    // the swatch/logo choice spelled out, for menus where there's room for words
+    const iconModeSegmented = (
+        <div className='flex rounded-md border p-0.5'>
+            {(['swatch', 'logo'] as const).map((mode) => (
+                <button
+                    key={mode}
+                    type='button'
+                    onClick={() => setSidebarIconMode(mode)}
+                    aria-pressed={sidebarIconMode === mode}
+                    className={cn('rounded-sm px-2.5 py-1 text-sm hover:bg-accent', sidebarIconMode === mode && 'bg-st-accent-tint font-medium')}
+                >
+                    {mode === 'swatch' ? 'Swatches' : 'Logos'}
+                </button>
+            ))}
+        </div>
+    )
+
+    const menuRowLabel: Record<MenuRow, string> = {
+        stat: 'Stat',
+        lineType: 'Line type',
+        dots: 'Show dots',
+        logoSize: 'Logo size',
+        iconMode: 'Sidebar shows',
+    }
+    const menuRowControl = (row: MenuRow): React.ReactNode => {
+        switch (row) {
+            case 'stat': return statControl
+            case 'lineType': return renderLineTypeSelect()
+            case 'dots': return renderDotsSwitch(false)
+            case 'logoSize': return logoSizeStepper
+            case 'iconMode': return iconModeSegmented
+        }
+    }
+    const renderMenuRows = (rows: MenuRow[]) => (
+        <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 text-sm'>
+            {rows.map((row) => (
+                <React.Fragment key={row}>
+                    <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
+                    <div className='flex justify-end'>{menuRowControl(row)}</div>
+                </React.Fragment>
+            ))}
+        </div>
+    )
+
+    // ---- measure the toolbar and pick the first TOOLBAR_LAYOUTS entry that fits ---------------------
+    const [toolbarRow, setToolbarRow] = React.useState<HTMLDivElement | null>(null)
+    const [layoutLevel, setLayoutLevel] = React.useState(0)
+    // whether both date pickers' outer wings have room to open inside the window
+    const [wingsFit, setWingsFit] = React.useState(true)
+    const fitObserverRef = React.useRef<ResizeObserver | null>(null)
+    const itemWidthsRef = React.useRef<Record<string, number>>({...ESTIMATED_ITEM_WIDTHS})
+    React.useLayoutEffect(() => {
+        if (toolbarRow === null) {
+            return
+        }
+        const fit = () => {
+            // items never shrink, so what's on screen is each one's natural width
+            toolbarRow.querySelectorAll<HTMLElement>('[data-toolbar-item]').forEach((el) => {
+                itemWidthsRef.current[el.dataset.toolbarItem!] = el.getBoundingClientRect().width
+            })
+            const available = toolbarRow.clientWidth
+            const gap = parseFloat(getComputedStyle(toolbarRow).columnGap) || 0
+            const level = TOOLBAR_LAYOUTS.findIndex((layout) => toolbarLayoutWidth(layout, itemWidthsRef.current, gap) <= available)
+            setLayoutLevel(level === -1 ? TOOLBAR_LAYOUTS.length - 1 : level)
+            setWingsFit(dateWingsFitWindow(toolbarRow))
+        }
+        fit()
+        // watches the row and every item in it, so a control that changes width (the team picker's
+        // label once teams load, a webfont arriving) re-fits too, not just a window resize
+        const observer = new ResizeObserver(fit)
+        observer.observe(toolbarRow)
+        fitObserverRef.current = observer
+        return () => {
+            observer.disconnect()
+            fitObserverRef.current = null
+        }
+    }, [toolbarRow])
+    // items come and go as the layout changes; observing a new one also measures it right away
+    React.useLayoutEffect(() => {
+        toolbarRow?.querySelectorAll<HTMLElement>('[data-toolbar-item]').forEach((el) => fitObserverRef.current?.observe(el))
+    })
+    const toolbarLayout = TOOLBAR_LAYOUTS[layoutLevel]
+
+    const inlineItem = (row: MenuRow): React.ReactNode => {
+        switch (row) {
+            case 'stat': return statControl
+            case 'lineType': return lineTypeControl
+            case 'dots': return renderDotsSwitch()
+            case 'logoSize': return logoSizeControl
+            case 'iconMode': return iconModeToggle
+        }
+    }
+
+    // hidden twin of the longest line-type choice, measured to size the select; always mounted
+    const lineTypeSizer = (
+        <span
+            ref={lineTypeSizerRef}
+            aria-hidden
+            className='pointer-events-none invisible absolute px-4 text-sm whitespace-nowrap'
+        >
+            {longestLineTypeName}
+        </span>
+    )
 
     const {data: teamStats, isPending, isPlaceholderData, error} = useTeamStats(fromDate, toDate)
 
@@ -702,126 +973,52 @@ export default function TeamStandingsChart() {
         )
     }
 
+    const lastLayout = layoutLevel === TOOLBAR_LAYOUTS.length - 1
+    const toolbar = (
+        <div
+            ref={setToolbarRow}
+            // only the narrowest layout, which may still not fit a phone-width window, may wrap. The row
+            // doesn't clip, so open date wings are bounded by the window rather than the toolbar
+            className={cn('w-full flex flex-row items-center gap-3 py-2 shrink-0', lastLayout ? 'flex-wrap' : 'flex-nowrap')}
+        >
+            <div data-toolbar-item='season' className='shrink-0'>{seasonControl}</div>
+            <div data-toolbar-item={`dates:${toolbarLayout.dates}`} className='shrink-0'>
+                {renderDateRange({
+                    showLabel: toolbarLayout.dates === 'full-label' || toolbarLayout.dates === 'wings-label',
+                    wings: toolbarLayout.dates === 'wings' || toolbarLayout.dates === 'wings-label',
+                    wingsCanOpen: wingsFit,
+                })}
+            </div>
+            <div data-toolbar-item='teams' className='shrink-0'>{teamControl}</div>
+            {toolbarLayout.inline.map((row) => (
+                <div key={row} data-toolbar-item={row} className={cn('shrink-0', row === 'logoSize' && 'ml-auto')}>{inlineItem(row)}</div>
+            ))}
+            {toolbarLayout.more.length > 0 && (
+                <div data-toolbar-item='more' className='ml-auto shrink-0'>
+                    <Popover>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <PopoverTrigger asChild>
+                                    <Button variant='outline' size='icon' className='border-neutral-800' aria-label='More options'>
+                                        <EllipsisIcon/>
+                                    </Button>
+                                </PopoverTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent side='top'>More options</TooltipContent>
+                        </Tooltip>
+                        <PopoverContent align='end' className='w-auto'>
+                            {renderMenuRows(toolbarLayout.more)}
+                        </PopoverContent>
+                    </Popover>
+                </div>
+            )}
+        </div>
+    )
+
     return (
         <div className='h-full flex flex-col px-4'>
-            <div className='w-full flex flex-row flex-wrap items-center justify-start gap-x-4 gap-y-2 py-2 shrink-0'>
-                <SeasonSelect value={resolvedSeason} onChange={setSeason}/>
-                <div className='flex flex-row items-center gap-2 shrink-0'>
-                    <FieldLabel className='justify-start whitespace-nowrap'>Date Range:</FieldLabel>
-                    <DatePickerWithNav id='date-picker-from' date={fromDate} setDate={handleFromDateSelect} tooltip='From' minDate={minDate} maxDate={maxDate}/>
-                    <ArrowRightLeftIcon className='size-4 shrink-0 text-muted-foreground'/>
-                    <DatePickerWithNav id='date-picker-to' date={toDate} setDate={handleToDateSelect} tooltip='To' minDate={minDate} maxDate={maxDate}/>
-                </div>
-                <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
-                <StatSelector value={statName} onChange={handleStatChange}/>
-                {/* hidden twin of the longest line-type choice, measured to size the select */}
-                <span
-                    ref={lineTypeSizerRef}
-                    aria-hidden
-                    className='pointer-events-none invisible absolute px-4 text-sm whitespace-nowrap'
-                >
-                    {longestLineTypeName}
-                </span>
-                <Tooltip>
-                    {/* trigger wraps only the select, so the tooltip stays put - the box's width
-                        is fixed (sized to "monotone"), so unlike EraSelect/SeasonSelect there's no
-                        variable-width neighbor that could shift it */}
-                    <TooltipTrigger asChild>
-                        <div ref={lineTypeWrapperRef} className='flex'>
-                            <Select
-                                value={lineType}
-                                onValueChange={handleLineTypeChange}
-                                onOpenChange={(open) => {
-                                    lineTypeOpenRef.current = open
-                                }}
-                            >
-                                <SelectTrigger
-                                    style={lineTypeInputWidth !== undefined ? {width: `${lineTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}
-                                >
-                                    <SelectValue placeholder='Select a line type'/>
-                                </SelectTrigger>
-                                <SelectContent position='popper'>
-                                    {lineTypes.map((item) => (
-                                        <SelectItem key={item} value={item}>
-                                            {item}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </TooltipTrigger>
-                    <TooltipContent side='top'>Line Type</TooltipContent>
-                </Tooltip>
-                <FieldGroup className='w-auto shrink-0'>
-                    <Field orientation='horizontal' className='gap-2'>
-                        <Switch
-                            id='show-dots-switch'
-                            name='show-dots-switch'
-                            checked={showDots}
-                            onCheckedChange={setShowDots}
-                        />
-                        <FieldLabel htmlFor='show-dots-switch' className='whitespace-nowrap'>
-                            Show Dots
-                        </FieldLabel>
-                    </Field>
-                </FieldGroup>
-                {/* ml-auto pushes this cluster (and everything after it, there's nothing else) to
-                    the right edge of the toolbar row, separate from the left-justified controls above */}
-                <div className='ml-auto flex items-center gap-4 shrink-0'>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <div ref={setLogoSizeControls} className='flex items-center gap-2 shrink-0'>
-                                <Button variant='outline' size='icon-xs' onClick={handleDecreaseLogoSize} disabled={logoSize <= MIN_LOGO_SIZE}>-</Button>
-                                <span className='pl-1 pr-1'>{logoSize}px</span>
-                                <Button variant='outline' size='icon-xs' onClick={handleIncreaseLogoSize} disabled={logoSize >= MAX_LOGO_SIZE}>+</Button>
-                            </div>
-                        </TooltipTrigger>
-                        <TooltipContent side='top'>Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)</TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            {/* a toggle button, not a plain click-through button: aria-pressed (and the
-                                selected-state background below) reflect sidebarIconMode directly -
-                                pressed/selected = logos in the sidebar, unpressed = swatches. Its
-                                content is always the champion logo (or the NHL fallback) regardless of
-                                that state; the toggle no longer has a text label at all */}
-                            <button
-                                type='button'
-                                onClick={handleToggleSidebarIconMode}
-                                aria-pressed={sidebarIconMode === 'logo'}
-                                aria-label={sidebarIconMode === 'logo' ? 'Showing team logos in the sidebar' : 'Showing team swatches in the sidebar'}
-                                className={cn(
-                                    'flex items-center justify-center shrink-0 rounded-md border border-transparent dark:border-input p-1 hover:bg-accent hover:text-accent-foreground',
-                                    sidebarIconMode === 'logo' && 'bg-accent text-accent-foreground',
-                                )}
-                            >
-                                {cupChampion ? (
-                                    // our own backend renders every team crest onto a fixed square
-                                    // canvas with a lot of blank padding baked in around the mark
-                                    // itself (not just aspect-ratio letterboxing) - clipping the box
-                                    // and scaling the image up crops most of that padding away rather
-                                    // than just shrinking the visible mark inside a bigger empty box
-                                    <span className='relative size-8 shrink-0 overflow-hidden rounded-sm'>
-                                        <TeamLogo
-                                            logo={cupChampion.logoFilename}
-                                            logoDark={cupChampion.logoDarkFilename}
-                                            fallbackUrl={cupChampion.logoFallbackUrl}
-                                            darkFallbackUrl={cupChampion.logoDarkFallbackUrl}
-                                            size='1x'
-                                            className='absolute inset-0 h-full w-full scale-[1.4] object-contain'
-                                        />
-                                    </span>
-                                ) : (
-                                    // the selected season's postseason isn't decided yet (in progress,
-                                    // or not yet started) - fall back to the plain NHL logo
-                                    <img src={nhlLogoSmall} alt='' className='h-6 w-auto shrink-0'/>
-                                )}
-                            </button>
-                        </TooltipTrigger>
-                        <TooltipContent side='top'>Click to toggle between team swatches and team logos in the sidebar</TooltipContent>
-                    </Tooltip>
-                </div>
-            </div>
+            {lineTypeSizer}
+            {toolbar}
             <div className='flex-1 min-h-0 flex justify-center'>
                 <Card className='w-full flex flex-col overflow-hidden'>
                     <CardContent className='flex-1 min-h-0 overflow-hidden'>
