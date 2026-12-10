@@ -60,7 +60,8 @@
         "paths": [
             "*", "public/**", "src/assets/**", "src/components/ui/**",
             "src/index.css", "src/main.tsx", "src/App.tsx", "src/router.tsx", "src/vite-env.d.ts",
-            "src/components/NavBar.tsx", "src/components/NotFound.tsx"
+            "src/components/NavBar.tsx", "src/components/CupChampionLogo.tsx", "src/lib/logoInk.ts",
+            "src/components/NotFound.tsx"
         ]
     },
     {

@@ -22,15 +22,11 @@ import {cn} from '@/lib/utils'
 import {useLocalStorageState} from '@/lib/useLocalStorageState.ts'
 import {useSeasonInfo} from '@/hooks/useSeasonInfo.ts'
 import {useTeamStats} from '@/hooks/useTeamStats.ts'
-import {usePlayoffs} from '@/hooks/usePlayoffs.ts'
 import {getTeamLogoUrl, themedLogoFilename} from '@/lib/teamLogo.ts'
-import TeamLogo from '@/components/TeamLogo.tsx'
 import {useTheme} from '@somedaytundra/theme'
 import {type DateRange, rangeAfterFromMove, rangeAfterToMove} from '@/lib/dateRange.ts'
-import {type BracketTeamView, buildBracketView, type NhlBracketPayload} from '@/lib/playoffBracket.ts'
-import nhlLogoSmall from '@/assets/nhl_logo_small.png'
 import {useNavigate} from '@tanstack/react-router'
-import {StatSelector} from '@/components/StatSelector.tsx'
+import {STAT_SELECTOR_TIP, StatSelector} from '@/components/StatSelector.tsx'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
 import {isStatType, showStatAsPercent, statToLabel, type StatType} from '@/lib/stat.ts'
 
@@ -93,17 +89,6 @@ function randomColorForTeam(abbrev: string): string {
     return color
 }
 
-// pulls the winning team out of a playoffs payload, the same way PlayoffBracket.tsx does:
-// the series winner if the final is decided, else null (an in-progress or not-yet-played
-// postseason has no champion - buildBracketView itself returns null for an empty series list)
-function championFromBracket(data: NhlBracketPayload | undefined): BracketTeamView | null {
-    const view = buildBracketView(data)
-    if (view === null) {
-        return null
-    }
-    return view.final.top.won ? view.final.top : (view.final.bottom.won ? view.final.bottom : null)
-}
-
 type ChartTooltipPayloadItem = {
     dataKey?: string | number
     value?: number | string
@@ -132,29 +117,94 @@ function formatPercent(value: number | string | undefined): string {
 // controls fold into the "More" menu one at a time, then the date range drops its label, then its
 // nav buttons fold into wings (hidden under each date, sliding out on hover - see
 // DatePickerWithNav), and last the stat picker joins the menu too.
-type MenuRow = 'stat' | 'lineType' | 'dots' | 'logoSize' | 'iconMode'
-type ToolbarLayout = { dates: 'full-label' | 'full' | 'wings-label' | 'wings', inline: MenuRow[], more: MenuRow[] }
+//
+// NHL-92: the logo size and the sidebar's swatches/logos choice live in the "More" menu for good,
+// below whatever else has folded into it, so the menu is always there.
+type InlineRow = 'stat' | 'lineType' | 'dots'
+type MenuRow = InlineRow | 'logoSize' | 'iconMode'
+const INLINE_ROW_ORDER: InlineRow[] = ['stat', 'lineType', 'dots']
+const MENU_ONLY_ROWS: MenuRow[] = ['logoSize', 'iconMode']
+type ToolbarLayout = { dates: 'full-label' | 'full' | 'wings-label' | 'wings', inline: InlineRow[] }
 const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
-    {dates: 'full-label', inline: ['stat', 'lineType', 'dots', 'logoSize', 'iconMode'], more: []},
-    {dates: 'full-label', inline: ['stat', 'lineType', 'dots'], more: ['logoSize', 'iconMode']},
-    {dates: 'full-label', inline: ['stat', 'lineType'], more: ['dots', 'logoSize', 'iconMode']},
-    {dates: 'full-label', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
-    {dates: 'full', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
-    {dates: 'wings-label', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
-    {dates: 'wings', inline: ['stat'], more: ['lineType', 'dots', 'logoSize', 'iconMode']},
-    {dates: 'wings', inline: [], more: ['stat', 'lineType', 'dots', 'logoSize', 'iconMode']},
+    {dates: 'full-label', inline: ['stat', 'lineType', 'dots']},
+    {dates: 'full-label', inline: ['stat', 'lineType']},
+    {dates: 'full-label', inline: ['stat']},
+    {dates: 'full', inline: ['stat']},
+    {dates: 'wings-label', inline: ['stat']},
+    {dates: 'wings', inline: ['stat']},
+    {dates: 'wings', inline: []},
 ]
+
+// the menu's rows for a layout: every inline control that layout folded away, then the menu-only ones
+function menuRows(layout: ToolbarLayout): MenuRow[] {
+    return [...INLINE_ROW_ORDER.filter((row) => !layout.inline.includes(row)), ...MENU_ONLY_ROWS]
+}
+
+// each "More" menu row's tooltip: the same one the control shows inline, where it has one ("Show
+// dots" has none). The logo size and swatches/logos choice are menu-only now (NHL-92) but keep the
+// tips they had inline, the latter reworded for the two-button control that replaces the toggle.
+const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
+    stat: STAT_SELECTOR_TIP,
+    lineType: 'Line Type',
+    dots: undefined,
+    logoSize: 'Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)',
+    iconMode: 'Choose between team swatches and team logos in the sidebar',
+}
+
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
 const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
     season: 210, 'dates:full-label': 735, 'dates:full': 645, 'dates:wings-label': 420, 'dates:wings': 330,
-    teams: 160, stat: 160, lineType: 135, dots: 125, logoSize: 110, iconMode: 42, more: 36,
+    teams: 160, stat: 160, lineType: 135, dots: 125, more: 36,
 }
 // slack so a rounding pixel or two never tips the last item into overlapping the edge
 const TOOLBAR_FIT_SLACK_PX = 8
 
 function toolbarLayoutWidth(layout: ToolbarLayout, widths: Record<string, number>, gap: number): number {
-    const keys = ['season', `dates:${layout.dates}`, 'teams', ...layout.inline, ...(layout.more.length ? ['more'] : [])]
+    const keys = ['season', `dates:${layout.dates}`, 'teams', ...layout.inline, 'more']
     return keys.reduce((sum, key) => sum + (widths[key] ?? 0), 0) + gap * (keys.length - 1) + TOOLBAR_FIT_SLACK_PX
+}
+
+// A "More" menu row's tooltip sits outside the menu, to its left, with its arrow pointing right at
+// the middle of the row. The rows span the menu's full width, so a tooltip placed left of a row
+// starts at the menu's own edge. When there isn't room for it between the window's left edge and
+// the menu, it isn't shown at all (rather than flipping over the menu or being cut off).
+const MENU_TIP_GAP_PX = 4
+// clearance for the tooltip's arrow, plus a little margin from the window's edge
+const MENU_TIP_EDGE_ALLOWANCE_PX = 12
+// matches TooltipContent's own padding and type, plus the max width given to menu tooltips below
+const MENU_TIP_CLASSES = 'px-3 py-1.5 text-xs text-balance max-w-xs'
+
+function menuTipFits(menu: HTMLElement, tip: string): boolean {
+    const probe = document.createElement('div')
+    probe.className = `${MENU_TIP_CLASSES} fixed left-0 top-0 invisible w-fit`
+    probe.textContent = tip
+    document.body.appendChild(probe)
+    const tipWidth = probe.getBoundingClientRect().width
+    probe.remove()
+    return menu.getBoundingClientRect().left >= tipWidth + MENU_TIP_GAP_PX + MENU_TIP_EDGE_ALLOWANCE_PX
+}
+
+type MenuRowTooltipProps = {
+    tip: string | undefined
+    // the menu's popover content, whose left edge the tooltip must fit beside
+    menu: HTMLElement | null
+    children: React.ReactElement
+}
+
+function MenuRowTooltip({tip, menu, children}: MenuRowTooltipProps) {
+    const [open, setOpen] = React.useState(false)
+    if (tip === undefined) {
+        return children
+    }
+    return (
+        <Tooltip open={open} onOpenChange={(next) => setOpen(next && menu !== null && menuTipFits(menu, tip))}>
+            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            {/* avoidCollisions off: it's left of the menu or nowhere (menuTipFits decides which) */}
+            <TooltipContent side='left' sideOffset={MENU_TIP_GAP_PX} avoidCollisions={false} className={MENU_TIP_CLASSES}>
+                {tip}
+            </TooltipContent>
+        </Tooltip>
+    )
 }
 
 // wings open over their neighbors, so the "from" picker's left wing needs room before the window's
@@ -287,14 +337,6 @@ export default function TeamStandingsChart() {
     const defaultSeason = defaultSeasonInfo ? String(defaultSeasonInfo.seasonId) : ''
     const resolvedSeason = season || defaultSeason
     const {data: selectedSeason} = useSeasonInfo(resolvedSeason || undefined)
-
-    // the swatch/logo toggle's "Logo" mode shows the selected season's Stanley Cup winner - the
-    // same season the SeasonSelect/TeamChooser/date range above are all showing. A season still in
-    // progress (or not yet started) has no decided champion - usePlayoffs then answers with an
-    // empty series list rather than one (see usePlayoffs.ts) - so cupChampion is null and the
-    // button below falls back to the plain NHL logo rather than reaching back to an older season
-    const {data: selectedSeasonPlayoffs} = usePlayoffs(resolvedSeason)
-    const cupChampion = championFromBracket(selectedSeasonPlayoffs)
 
     const minDate = selectedSeason ? parseApiDateString(selectedSeason.startDate) : undefined
     // clamp maxDate to yesterday for a season in progress - there's no data yet for the dates between
@@ -529,7 +571,6 @@ export default function TeamStandingsChart() {
 
     const handleDecreaseLogoSize = () => setLogoSize((current) => Math.max(MIN_LOGO_SIZE, current - LOGO_SIZE_STEP))
     const handleIncreaseLogoSize = () => setLogoSize((current) => Math.min(MAX_LOGO_SIZE, current + LOGO_SIZE_STEP))
-    const handleToggleSidebarIconMode = () => setSidebarIconMode((current) => current === 'swatch' ? 'logo' : 'swatch')
 
     // the "from" and "to" dates are never allowed to cross (from after to) or land on the same
     // day - whichever end the user just moved "wins", and the other end gets nudged out of the way,
@@ -578,6 +619,8 @@ export default function TeamStandingsChart() {
 
     const teamControl = <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
     const statControl = <StatSelector value={statName} onChange={handleStatChange}/>
+    // in the menu its row carries the tooltip instead (see MenuRowTooltip)
+    const statMenuControl = <StatSelector value={statName} onChange={handleStatChange} showTooltip={false}/>
 
     const renderLineTypeSelect = () => (
         <div ref={setLineTypeWrapper} className='flex'>
@@ -609,7 +652,7 @@ export default function TeamStandingsChart() {
             <TooltipTrigger asChild>
                 <div className='flex shrink-0'>{renderLineTypeSelect()}</div>
             </TooltipTrigger>
-            <TooltipContent side='top'>Line Type</TooltipContent>
+            <TooltipContent side='top'>{MENU_ROW_TIPS.lineType}</TooltipContent>
         </Tooltip>
     )
 
@@ -633,46 +676,6 @@ export default function TeamStandingsChart() {
             <span className='px-1 tabular-nums'>{logoSize}px</span>
             <Button variant='outline' size='icon-xs' onClick={handleIncreaseLogoSize} disabled={logoSize >= MAX_LOGO_SIZE} aria-label='Bigger logos'>+</Button>
         </div>
-    )
-
-    const logoSizeControl = (
-        <Tooltip>
-            <TooltipTrigger asChild>{logoSizeStepper}</TooltipTrigger>
-            <TooltipContent side='top'>Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)</TooltipContent>
-        </Tooltip>
-    )
-
-    const iconModeToggle = (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <button
-                    type='button'
-                    onClick={handleToggleSidebarIconMode}
-                    aria-pressed={sidebarIconMode === 'logo'}
-                    aria-label={sidebarIconMode === 'logo' ? 'Showing team logos in the sidebar' : 'Showing team swatches in the sidebar'}
-                    className={cn(
-                        'flex items-center justify-center shrink-0 rounded-md border border-transparent dark:border-input p-1 hover:bg-accent hover:text-accent-foreground',
-                        sidebarIconMode === 'logo' && 'bg-accent text-accent-foreground',
-                    )}
-                >
-                    {cupChampion ? (
-                        <span className='relative size-8 shrink-0 overflow-hidden rounded-sm'>
-                            <TeamLogo
-                                logo={cupChampion.logoFilename}
-                                logoDark={cupChampion.logoDarkFilename}
-                                fallbackUrl={cupChampion.logoFallbackUrl}
-                                darkFallbackUrl={cupChampion.logoDarkFallbackUrl}
-                                size='1x'
-                                className='absolute inset-0 h-full w-full scale-[1.4] object-contain'
-                            />
-                        </span>
-                    ) : (
-                        <img src={nhlLogoSmall} alt='' className='h-6 w-auto shrink-0'/>
-                    )}
-                </button>
-            </TooltipTrigger>
-            <TooltipContent side='top'>Click to toggle between team swatches and team logos in the sidebar</TooltipContent>
-        </Tooltip>
     )
 
     // the swatch/logo choice spelled out, for menus where there's room for words
@@ -701,20 +704,26 @@ export default function TeamStandingsChart() {
     }
     const menuRowControl = (row: MenuRow): React.ReactNode => {
         switch (row) {
-            case 'stat': return statControl
+            case 'stat': return statMenuControl
             case 'lineType': return renderLineTypeSelect()
             case 'dots': return renderDotsSwitch(false)
             case 'logoSize': return logoSizeStepper
             case 'iconMode': return iconModeSegmented
         }
     }
+    // the popover content, so a row's tooltip can check there's room for it left of the menu
+    const [moreMenu, setMoreMenu] = React.useState<HTMLDivElement | null>(null)
+    // each row spans the menu's full width (a subgrid row with the menu's padding moved onto it), so
+    // its tooltip starts at the menu's edge and its arrow lands on the middle of the row
     const renderMenuRows = (rows: MenuRow[]) => (
-        <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 text-sm'>
+        <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 text-sm'>
             {rows.map((row) => (
-                <React.Fragment key={row}>
-                    <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
-                    <div className='flex justify-end'>{menuRowControl(row)}</div>
-                </React.Fragment>
+                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu}>
+                    <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
+                        <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
+                        <div className='flex justify-end'>{menuRowControl(row)}</div>
+                    </div>
+                </MenuRowTooltip>
             ))}
         </div>
     )
@@ -758,13 +767,11 @@ export default function TeamStandingsChart() {
     })
     const toolbarLayout = TOOLBAR_LAYOUTS[layoutLevel]
 
-    const inlineItem = (row: MenuRow): React.ReactNode => {
+    const inlineItem = (row: InlineRow): React.ReactNode => {
         switch (row) {
             case 'stat': return statControl
             case 'lineType': return lineTypeControl
             case 'dots': return renderDotsSwitch()
-            case 'logoSize': return logoSizeControl
-            case 'iconMode': return iconModeToggle
         }
     }
 
@@ -991,27 +998,26 @@ export default function TeamStandingsChart() {
             </div>
             <div data-toolbar-item='teams' className='shrink-0'>{teamControl}</div>
             {toolbarLayout.inline.map((row) => (
-                <div key={row} data-toolbar-item={row} className={cn('shrink-0', row === 'logoSize' && 'ml-auto')}>{inlineItem(row)}</div>
+                <div key={row} data-toolbar-item={row} className='shrink-0'>{inlineItem(row)}</div>
             ))}
-            {toolbarLayout.more.length > 0 && (
-                <div data-toolbar-item='more' className='ml-auto shrink-0'>
-                    <Popover>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <PopoverTrigger asChild>
-                                    <Button variant='outline' size='icon' className='border-neutral-800' aria-label='More options'>
-                                        <EllipsisIcon/>
-                                    </Button>
-                                </PopoverTrigger>
-                            </TooltipTrigger>
-                            <TooltipContent side='top'>More options</TooltipContent>
-                        </Tooltip>
-                        <PopoverContent align='end' className='w-auto'>
-                            {renderMenuRows(toolbarLayout.more)}
-                        </PopoverContent>
-                    </Popover>
-                </div>
-            )}
+            <div data-toolbar-item='more' className='ml-auto shrink-0'>
+                <Popover>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <PopoverTrigger asChild>
+                                <Button variant='outline' size='icon' className='border-neutral-800' aria-label='More options'>
+                                    <EllipsisIcon/>
+                                </Button>
+                            </PopoverTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent side='top'>More options</TooltipContent>
+                    </Tooltip>
+                    {/* the menu's vertical padding stays here; its side padding moves onto each row (see renderMenuRows) */}
+                    <PopoverContent ref={setMoreMenu} align='end' className='w-auto px-0 py-2.5'>
+                        {renderMenuRows(menuRows(toolbarLayout))}
+                    </PopoverContent>
+                </Popover>
+            </div>
         </div>
     )
 

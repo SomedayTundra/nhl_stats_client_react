@@ -1,8 +1,8 @@
 import {Link, Outlet} from '@tanstack/react-router'
-import logo from "../assets/nhl_logo.png"
 import {ReactQueryDevtools} from '@tanstack/react-query-devtools'
 import {ThemeToggle} from '@somedaytundra/theme'
 import AuthCard from '@/components/auth/AuthCard.tsx'
+import CupChampionLogo from '@/components/CupChampionLogo.tsx'
 
 const NavBar = () => {
 
@@ -16,13 +16,9 @@ const NavBar = () => {
                 <div className="mx-auto px-2 sm:px-6 lg:px-4">
                     <div className="flex h-15 items-center justify-start">
                         <div className="flex flex-1 items-center justify-start">
-                            <Link to="/" className="flex shrink-0 items-center mr-4">
-                                <img
-                                    className="h-10 w-auto"
-                                    src={logo}
-                                    alt="NHL Logo"
-                                />
-                            </Link>
+                            <div className="mr-2 flex shrink-0 items-center">
+                                <CupChampionLogo/>
+                            </div>
                             <Link className={navClass} to="/nhl_standings">Standings</Link>
                             <Link className={navClass} to="/nhl_stats_chart">Chart</Link>
                             <Link className={navClass} to="/nhl_playoffs">Playoffs</Link>
