@@ -806,7 +806,8 @@ p {
     object-fit: contain;
 }
 
-/* a faint tint distinguishes each finalist's row from the panel's own white background */
+/* a faint tint marks the champion's row against the panel's own background; the runner-up's row
+   has none (below) */
 .bracket-final-team {
     height: var(--bracket-row-height);
     width: 100%;
@@ -820,9 +821,14 @@ p {
     color: var(--bracket-text);
 }
 
-/* both finalists get the same tile; the silver ring is what marks the champion */
+/* the champion's tile also gets the silver ring */
 .bracket-final-team[data-outcome='won'] {
     box-shadow: inset 0 0 0 2px var(--bracket-silver);
+}
+
+/* the runner-up sits straight on the panel, with no tile */
+.bracket-final-team[data-outcome='lost'] {
+    background: transparent;
 }
 
 .bracket-final-team img {
@@ -841,16 +847,15 @@ p {
 }
 
 /* same convention as the side rounds' .bracket-record: plain digit for the runner-up, on a pill
-   shaped/padded to match the champion's colored one below so both sit in the same footprint -
-   colored to match the finalist tile (--bracket-frost), not literal white, since that's what it's
-   actually sitting on here, so the pill still doesn't announce itself */
+   shaped/padded to match the champion's colored one below so both sit in the same footprint, but
+   clear, like the runner-up's untiled row it sits on, so it doesn't announce itself */
 .bracket-final-record {
     flex: none;
     font-size: 0.75rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--bracket-record-fg);
-    background: var(--bracket-frost);
+    background: transparent;
     border-radius: 999px;
     padding: 0.05rem 0.35rem;
 }
