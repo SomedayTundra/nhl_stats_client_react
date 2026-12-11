@@ -34,6 +34,32 @@ function defaultDeserialize<T>(raw: string): T {
     return JSON.parse(raw) as T
 }
 
+// stores an already-serialized value and tells this tab's hook instances using `key` about it
+function writeRaw(key: string, raw: string) {
+    try {
+        window.localStorage.setItem(key, raw)
+    } catch {
+        // if we fail to save to local storage, no big deal, we have the default value to fall back on
+    }
+    window.dispatchEvent(new CustomEvent<SameTabWriteDetail>(SAME_TAB_WRITE_EVENT, {detail: {key, raw}}))
+}
+
+/**
+ * Sets a useLocalStorageState value from outside the hook, right away: it's in localStorage before
+ * this returns, so a page that mounts next reads it, and every mounted instance of `key` picks it
+ * up. Use it where a click sets a value for the page it's about to open (the hook's own setter only
+ * writes in an effect, after the next render, which a page mounting in that same render misses).
+ */
+export function writeLocalStorageState<T>(key: string, value: T, serialize: (value: T) => string = defaultSerialize) {
+    let raw: string
+    try {
+        raw = serialize(value)
+    } catch {
+        return
+    }
+    writeRaw(key, raw)
+}
+
 /**
  * Same shape as React.useState, but the value is read from and written back to localStorage under `key`.
  *
@@ -75,12 +101,7 @@ export function useLocalStorageState<T>(
             return
         }
         lastRawRef.current = raw
-        try {
-            window.localStorage.setItem(key, raw)
-        } catch {
-            // if we fail to save to local storage, no big deal, we have the default value to fall back on
-        }
-        window.dispatchEvent(new CustomEvent<SameTabWriteDetail>(SAME_TAB_WRITE_EVENT, {detail: {key, raw}}))
+        writeRaw(key, raw)
     }, [key, state, serialize])
 
     React.useEffect(() => {

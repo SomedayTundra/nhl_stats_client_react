@@ -11,7 +11,8 @@ import {seasonIdToLabel} from '@/lib/season.ts'
 import {useLocalStorageState} from '@/lib/useLocalStorageState.ts'
 import {cn} from '@/lib/utils.ts'
 
-type PlayoffsMode = 'bracket' | 'wildcard'
+// also set from outside the page: the nav bar's Cup logo picks the mode it opens in (CupChampionLogo)
+export type PlayoffsMode = 'bracket' | 'wildcard'
 type Availability = Record<PlayoffsMode, boolean | undefined>
 
 const MODES: {mode: PlayoffsMode; label: string; tooltip: string}[] = [
