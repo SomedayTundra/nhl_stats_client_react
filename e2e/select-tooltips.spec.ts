@@ -11,11 +11,12 @@ import {openPage, requireBackend} from './support/backend'
 // Needs the backend running (see playwright.config.ts): the season chooser's list comes from it.
 
 // wide enough that the chart's toolbar keeps every control inline rather than folding some into its "More" menu
-// (NHL-113), so the stat and line-type choosers are on the page with their own tooltips
+// (NHL-113), so the stat chooser is on the page with its own tooltip
 const VIEWPORT = {width: 1920, height: 1080}
 
-// narrow enough that the chart's toolbar folds the stat and line-type choosers into its "More" menu, whose rows carry
-// the tooltips there (shown left of the menu), and still wide enough for those tooltips to fit
+// narrow enough that the chart's toolbar folds the stat chooser into its "More" menu (where the line-type chooser
+// always lives, NHL-124), whose rows carry the tooltips there (shown left of the menu), and still wide enough for
+// those tooltips to fit
 const MENU_VIEWPORT = {width: 900, height: 1080}
 
 // somewhere on every page with no tooltip of its own, to move the pointer off a chooser
@@ -29,7 +30,6 @@ const CHOOSERS = [
     {path: '/nhl_standings', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/nhl_stats_chart', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat'},
-    {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type'},
     {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat', inMenu: true},
     {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type', inMenu: true},
     {path: '/nhl_playoffs', trigger: '#season-select', tip: 'Mousewheel to browse through time'},

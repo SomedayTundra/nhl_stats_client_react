@@ -15,19 +15,22 @@ type SeasonSelectProps = {
 
     // who to tell when the selected season changes
     onChange: (seasonId: string) => void
+
+    // the "Season:" label in front of the <Select>; the Standings and Chart pages go without (NHL-124)
+    showLabel?: boolean
 }
 
 // a single wheel flick (especially on a trackpad) fires a burst of events; only step one entry
 // per this window so one gesture doesn't skip across several seasons
 const WHEEL_STEP_COOLDOWN_MS = 120
 
-// ("Season:" label) + (a <Select>)
+// (an optional "Season:" label) + (a <Select>)
 //
 // The Select holds one entry per playable season from 1942-43 through the current season (newest first).
 //
 // Callers are in charge of persisting and reacting to the selection, via SeasonSelectProps.onChange
 //
-export function SeasonSelect({value, onChange}: SeasonSelectProps) {
+export function SeasonSelect({value, onChange, showLabel = true}: SeasonSelectProps) {
     // useSeasonInfo returns either the season currently in progress, or the most recently completed season if today falls between seasons
     const {data: currentSeasonInfo} = useSeasonInfo()
     const latestSeasonId = currentSeasonInfo ? String(currentSeasonInfo.seasonId) : ''
@@ -103,7 +106,7 @@ export function SeasonSelect({value, onChange}: SeasonSelectProps) {
 
     return (
         <div ref={wrapperRef} className="flex flex-row items-center gap-2 shrink-0">
-            <FieldLabel htmlFor="season-select" className="justify-start whitespace-nowrap">Season:</FieldLabel>
+            {showLabel && <FieldLabel htmlFor="season-select" className="justify-start whitespace-nowrap">Season:</FieldLabel>}
             <Select
                 value={isValidSeasonId ? value : ''}
                 onValueChange={onChange}
