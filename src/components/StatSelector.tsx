@@ -3,6 +3,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import * as React from 'react'
 import {useEffect, useRef} from 'react'
 import {isStatType, statNames, statToLabel} from '@/lib/stat.ts'
+import {useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 
 // the longest (string.length) choice in the statNames array
 const longestStatLabel = statNames.map(statToLabel).reduce((longestStatLabelSoFar, statLabel) => (statLabel.length > longestStatLabelSoFar.length) ? statLabel : longestStatLabelSoFar)
@@ -99,27 +100,14 @@ export function StatSelector({value, onChange, showTooltip = true} : StatSelecto
         return () => observer.disconnect()
     }, [])
 
-    const select = (
+    const {tooltipProps, onSelectOpenChange, onCloseAutoFocus} = useSelectTooltip()
+
+    const trigger = (
         <div className='flex'>
-            <Select
-                value={isStatType(value) ? value : ''}
-                onValueChange={onChange}
-                onOpenChange={(open) => {
-                    openRef.current = open
-                }}
-            >
-                <SelectTrigger id='stat-select' className='w-16'
-                               style={statTypeInputWidth !== undefined ? {width: `${statTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}>
-                    <SelectValue/>
-                </SelectTrigger>
-                <SelectContent position='popper'>
-                    {statNames.map((stat) => (
-                        <SelectItem key={stat} value={stat}>
-                            {statToLabel(stat)}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
+            <SelectTrigger id='stat-select' className='w-16'
+                           style={statTypeInputWidth !== undefined ? {width: `${statTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}>
+                <SelectValue/>
+            </SelectTrigger>
         </div>
     )
 
@@ -135,14 +123,31 @@ export function StatSelector({value, onChange, showTooltip = true} : StatSelecto
                {longestStatLabel}
             </span>
 
-            {showTooltip ? (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        {select}
-                    </TooltipTrigger>
-                    <TooltipContent side='top'>{STAT_SELECTOR_TIP}</TooltipContent>
-                </Tooltip>
-            ) : select}
+            <Select
+                value={isStatType(value) ? value : ''}
+                onValueChange={onChange}
+                onOpenChange={(open) => {
+                    openRef.current = open
+                    onSelectOpenChange(open)
+                }}
+            >
+                {/* the tooltip wraps only the trigger, not the list: see useSelectTooltip */}
+                {showTooltip ? (
+                    <Tooltip {...tooltipProps}>
+                        <TooltipTrigger asChild>
+                            {trigger}
+                        </TooltipTrigger>
+                        <TooltipContent side='top'>{STAT_SELECTOR_TIP}</TooltipContent>
+                    </Tooltip>
+                ) : trigger}
+                <SelectContent position='popper' onCloseAutoFocus={onCloseAutoFocus}>
+                    {statNames.map((stat) => (
+                        <SelectItem key={stat} value={stat}>
+                            {statToLabel(stat)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
         </div>
     )
 }
