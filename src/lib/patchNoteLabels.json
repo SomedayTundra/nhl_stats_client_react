@@ -52,7 +52,7 @@
     {
         "name": "TEST",
         "description": "automated tests",
-        "paths": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"]
+        "paths": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx", "e2e/**", "playwright.config.ts"]
     },
     {
         "name": "MISC",
