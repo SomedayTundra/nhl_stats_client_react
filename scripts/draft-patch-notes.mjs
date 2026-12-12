@@ -25,7 +25,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {CATCH_ALL_LABEL, formatLabel, labelsForClientCommit, leadingLabels, pillsFor, SERVER_LABEL, tidyPills} from './patch-note-labels.mjs'
+import {CATCH_ALL_LABEL, formatLabel, labelsForClientCommit, isPillRow, leadingLabels, pillsFor, SERVER_LABEL, tidyPills} from './patch-note-labels.mjs'
 
 const NOTES_DIR = 'patch-notes'
 const SERVER_DIR = process.env.SERVER_DIR ?? '../nhl_stats_server_fastapi'
@@ -229,6 +229,8 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '  `server` `jira`, keeps them as written, right after the commit ids: "- {C2} `quiz` The ...".',
         '- Keep Jira ticket ids, written as [NHL-55] right after the commit ids. Drop "no Jira" in any',
         '  capitalization, with or without square brackets: [no JIRA], no Jira, [No Jira], etc.',
+        '- The published notes group their bullets under lines of labels such as `CHART` `SERVER` [NHL-5].',
+        '  Don\'t write those lines: they are built later from the ids that start each bullet.',
         '- Output only the Markdown. No title, no frontmatter, no preamble.',
         style && `\nHouse style, which overrides the above where they disagree:\n${style}`,
         voiceExample && `\nThe most recently published notes, as an example of the format (take the wording from the commits, not from these):\n${voiceExample}`,
@@ -257,7 +259,9 @@ function summarize(clientCommits, serverCommits, voiceExample) {
     if (response.is_error || response.subtype !== 'success') {
         throw new Error(`claude failed (${response.subtype}): ${response.result ?? 'no result'}`)
     }
-    const text = response.result.trim()
+    // A row of pills copied from the example notes would label the bullets after it with whatever it says, so drop
+    // any: the rows are built from the commits' labels (see tidyPills).
+    const text = response.result.trim().split('\n').filter(line => !isPillRow(line)).join('\n')
     return labelBullets(text, clientCommits, serverCommits)
 }
 
@@ -330,8 +334,8 @@ const name = target?.name ?? `${today}.md`
 
 // With an open draft, cursors advance even when no bullets were added.
 const merged = target && notes ? mergeNotes(target.body, notes) : target?.body ?? notes
-// Every bullet's pills end up in order (labels, then tickets, each alphabetically), hand-edited ones included, and a
-// bullet whose pills match the previous bullet's in its section shows none, so a commit's run of bullets has them once.
+// Bullets are grouped under rows of pills, one row per run of bullets with the same pills, hand-edited ones included;
+// each row's pills are in order (labels, then tickets, each alphabetically).
 const body = tidyPills(merged)
 // The page builds the title from the date, so only a hand-written title is carried forward.
 const meta = {

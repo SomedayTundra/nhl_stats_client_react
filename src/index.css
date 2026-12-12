@@ -981,6 +981,16 @@ p {
         margin: 0.5rem 0;
     }
 
+    /* the row of pills a group of bullets sits under (set by PatchNotes.tsx); kept close to its own bullets and
+       further from the group above */
+    p.patch-notes-pill-row {
+        margin: 0.9rem 0 0.15rem;
+    }
+
+    h2 + p.patch-notes-pill-row {
+        margin-top: 0.5rem;
+    }
+
     ul {
         list-style: disc;
         padding-left: 1.25rem;

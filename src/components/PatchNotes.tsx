@@ -3,8 +3,9 @@ import Markdown, {type Components} from 'react-markdown'
 import {patchNotes} from '@/lib/patchNotes.ts'
 import patchNoteLabels from '@/lib/patchNoteLabels.json'
 
-// Each bullet starts with inline-code labels naming the areas it touches, one name per code span: a client
-// component from the NHL Stats Jira space (`CHART`) or `SERVER`, several written side by side (`CHART` `SERVER`).
+// Bullets are grouped under a row of inline-code labels naming the areas they touch, one name per code span: a
+// client component from the NHL Stats Jira space (`CHART`) or `SERVER`, several written side by side (`CHART`
+// `SERVER`), followed by any ticket ids.
 // A code span holding exactly one name from patchNoteLabels.json renders as a grey pill, and one holding only a
 // ticket id renders as a ticket pill; any other inline code is left as ordinary code.
 const LABELS = new Set(patchNoteLabels.map(label => label.name))
@@ -65,7 +66,8 @@ function tightenPills(children: RootContent[]): RootContent[] {
 }
 
 // Rehype plugin: splits ticket ids out of text nodes, leaving code and links alone, then evens out the
-// spacing between neighboring pills.
+// spacing between neighboring pills, and marks a paragraph holding nothing but pills as the pill row that heads
+// a group of bullets.
 function rehypeTicketPills() {
     const visit = (node: Root | Element) => {
         const children: RootContent[] = node.children
@@ -74,6 +76,11 @@ function rehypeTicketPills() {
             if (child.type === 'element' && !NO_TICKET_PILLS.has(child.tagName)) visit(child)
             return [child]
         })) as Element['children']
+        if (node.type === 'element' && node.tagName === 'p' && node.children.some(isPill)
+            && node.children.every(child => isBlank(child) || isPill(child))) {
+            const classes = node.properties.className
+            node.properties.className = [...(Array.isArray(classes) ? classes : []), 'patch-notes-pill-row']
+        }
     }
     return (tree: Root) => visit(tree)
 }
