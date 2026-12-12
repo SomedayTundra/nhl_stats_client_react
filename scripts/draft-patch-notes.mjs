@@ -25,7 +25,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {CATCH_ALL_LABEL, formatLabel, labelsForClientCommit, leadingLabels, orderPills, pillsFor, SERVER_LABEL} from './patch-note-labels.mjs'
+import {CATCH_ALL_LABEL, formatLabel, labelsForClientCommit, leadingLabels, pillsFor, SERVER_LABEL, tidyPills} from './patch-note-labels.mjs'
 
 const NOTES_DIR = 'patch-notes'
 const SERVER_DIR = process.env.SERVER_DIR ?? '../nhl_stats_server_fastapi'
@@ -330,8 +330,9 @@ const name = target?.name ?? `${today}.md`
 
 // With an open draft, cursors advance even when no bullets were added.
 const merged = target && notes ? mergeNotes(target.body, notes) : target?.body ?? notes
-// Every bullet's pills end up in order (labels, then tickets, each alphabetically), hand-edited ones included.
-const body = merged.replace(/^- (.*)$/gm, (line, bullet) => `- ${orderPills(bullet)}`)
+// Every bullet's pills end up in order (labels, then tickets, each alphabetically), hand-edited ones included, and a
+// bullet whose pills match the previous bullet's in its section shows none, so a commit's run of bullets has them once.
+const body = tidyPills(merged)
 // The page builds the title from the date, so only a hand-written title is carried forward.
 const meta = {
     ...(target?.meta.title ? {title: target.meta.title} : {}),

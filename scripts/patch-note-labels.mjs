@@ -141,21 +141,29 @@ export function leadingLabels(bullet, {anyCase = false} = {}) {
 }
 
 /**
- * Puts the pills at the start of a bullet's text (without its "- ") in order: one pill per label name,
- * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. A combined `A + B` label is split into
- * `A` `B`. Names are sorted as written: MISC is not dropped, since a label written by hand says what its author meant.
- * Text after the pills is left alone.
+ * The pills at the start of a bullet's text (without its "- "): its label names as written, its tickets
+ * ({id, text}, where text keeps any bold or italic), the whitespace after each ticket, and the text after them all.
  */
-export function orderPills(bullet) {
-    const leading = leadingLabels(bullet)
-    const names = leading.names
-    let rest = leading.rest
+function splitPills(bullet) {
+    const {names, rest: afterLabels} = leadingLabels(bullet)
+    let rest = afterLabels
     const tickets = [], gaps = []
     for (let m; (m = rest.match(LEADING_TICKET));) {
         tickets.push({id: m[2], text: m[0].trimEnd()})
         gaps.push(m[3])
         rest = rest.slice(m[0].length)
     }
+    return {names, tickets, gaps, rest}
+}
+
+/**
+ * Puts the pills at the start of a bullet's text (without its "- ") in order: one pill per label name,
+ * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. A combined `A + B` label is split into
+ * `A` `B`. Names are sorted as written: MISC is not dropped, since a label written by hand says what its author meant.
+ * Text after the pills is left alone.
+ */
+export function orderPills(bullet) {
+    const {names, tickets, gaps, rest} = splitPills(bullet)
     if (names.length === 0 && tickets.length === 0) return bullet
     tickets.sort((a, b) => byName(a.id, b.id))
     const label = [...new Set(names)].sort(byName).map(name => `\`${name}\``)
@@ -163,4 +171,26 @@ export function orderPills(bullet) {
     // Between tickets keep the spacing they had ([NHL-1][NHL-2] stays tight); anything else gets one space.
     return pills.map((pill, i) => pill + (i === pills.length - 1 ? '' : i >= label.length ? gaps[i - label.length] : ' ')).join('')
         + (rest ? ' ' + rest : '')
+}
+
+/**
+ * Tidies the pills of every bullet in a note body: orders them (orderPills), then leaves them off any bullet whose
+ * pills, label names and ticket ids together, are the same as the previous bullet's, so a run of bullets from one
+ * commit shows them only on its first. A bullet already left bare counts as having the pills of the bullet it follows,
+ * so tidying a body twice changes nothing. Each `## ` heading starts over, so a section's first bullet always has its
+ * pills. Lines that aren't bullets are left alone.
+ */
+export function tidyPills(body) {
+    let previous = null
+    return body.split(/(\r?\n)/).map(line => {
+        if (/^##\s/.test(line)) previous = null
+        if (!line.startsWith('- ')) return line
+        const ordered = orderPills(line.slice(2))
+        const {names, tickets, rest} = splitPills(ordered)
+        if (names.length === 0 && tickets.length === 0) return line
+        const key = JSON.stringify([[...new Set(names)].sort(byName), [...new Set(tickets.map(t => t.id))].sort(byName)])
+        if (key === previous) return `- ${rest}`
+        previous = key
+        return `- ${ordered}`
+    }).join('')
 }
