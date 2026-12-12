@@ -5,6 +5,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {getSeasonEntry, seasonEntries, type SeasonId} from '@/lib/seasonId.ts'
+import {useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 // import {getSeasonEntry, seasonEntriesNewestFirst, type SeasonId} from '@/lib/seasonId.ts'
 
 type EraSelectProps = {
@@ -63,8 +64,11 @@ export function EraSelect({season, onSeasonChange}: EraSelectProps) {
         return () => observer.disconnect()
     }, [])
 
+    const {tooltipProps, onSelectOpenChange, onCloseAutoFocus} = useSelectTooltip()
+
     const handleOpenChange = (open: boolean) => {
         openRef.current = open
+        onSelectOpenChange(open)
         if (!open) {
             setHighlightedSeason(undefined)
         }
@@ -117,16 +121,17 @@ export function EraSelect({season, onSeasonChange}: EraSelectProps) {
             >
                 {longestSeasonName}
             </span>
-            <Tooltip>
-                {/* trigger wraps only the select, so the tooltip stays centered over it - anchoring
-                    it to the whole control lets the variable-width description shift it side to side */}
-                <TooltipTrigger asChild>
-                    <div className="flex">
-                        <Select
-                            value={selectedEntry?.seasonId ?? ''}
-                            onValueChange={onSeasonChange}
-                            onOpenChange={handleOpenChange}
-                        >
+            <Select
+                value={selectedEntry?.seasonId ?? ''}
+                onValueChange={onSeasonChange}
+                onOpenChange={handleOpenChange}
+            >
+                <Tooltip {...tooltipProps}>
+                    {/* trigger wraps only the select's own trigger, so the tooltip stays centered over it -
+                        anchoring it to the whole control lets the variable-width description shift it side to
+                        side - and not its list (see useSelectTooltip) */}
+                    <TooltipTrigger asChild>
+                        <div className="flex">
                             <SelectTrigger
                                 id="quiz-season"
                                 style={
@@ -137,24 +142,24 @@ export function EraSelect({season, onSeasonChange}: EraSelectProps) {
                             >
                                 <SelectValue/>
                             </SelectTrigger>
-                            <SelectContent position='popper'>
-                                {seasonEntries.map((entry) => (
-                                    // radix moves focus onto an item as the pointer or arrow keys
-                                    // highlight it, so focus doubles as the highlight signal
-                                    <SelectItem
-                                        key={entry.seasonId}
-                                        value={entry.seasonId}
-                                        onFocus={() => setHighlightedSeason(entry.seasonId)}
-                                    >
-                                        {entry.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                </TooltipTrigger>
-                <TooltipContent side="top">Mousewheel to browse through time</TooltipContent>
-            </Tooltip>
+                        </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Mousewheel to browse through time</TooltipContent>
+                </Tooltip>
+                <SelectContent position='popper' onCloseAutoFocus={onCloseAutoFocus}>
+                    {seasonEntries.map((entry) => (
+                        // radix moves focus onto an item as the pointer or arrow keys
+                        // highlight it, so focus doubles as the highlight signal
+                        <SelectItem
+                            key={entry.seasonId}
+                            value={entry.seasonId}
+                            onFocus={() => setHighlightedSeason(entry.seasonId)}
+                        >
+                            {entry.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
             {describedEntry ? (
                 <span className="text-sm text-muted-foreground">{describedEntry.description}</span>
             ) : null}

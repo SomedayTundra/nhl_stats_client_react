@@ -7,6 +7,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {useSeasonInfo} from '@/hooks/useSeasonInfo.ts'
 import {buildAllSeasonIds, seasonIdToLabel} from '@/lib/season.ts'
+import {useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 
 type SeasonSelectProps = {
     // the selected seasonId, e.g. '19951996' (empty string until the caller has resolved a default)
@@ -56,6 +57,8 @@ export function SeasonSelect({value, onChange}: SeasonSelectProps) {
     const onChangeRef = useRef(onChange)
     const lastStepAtRef = useRef(0)
 
+    const {tooltipProps, onSelectOpenChange, onCloseAutoFocus} = useSelectTooltip()
+
     useEffect(() => {
         idsRef.current = ids
         valueRef.current = value
@@ -101,31 +104,33 @@ export function SeasonSelect({value, onChange}: SeasonSelectProps) {
     return (
         <div ref={wrapperRef} className="flex flex-row items-center gap-2 shrink-0">
             <FieldLabel htmlFor="season-select" className="justify-start whitespace-nowrap">Season:</FieldLabel>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <div className="flex">
-                        <Select
-                            value={isValidSeasonId ? value : ''}
-                            onValueChange={onChange}
-                            onOpenChange={(open) => {
-                                openRef.current = open
-                            }}
-                        >
+            <Select
+                value={isValidSeasonId ? value : ''}
+                onValueChange={onChange}
+                onOpenChange={(open) => {
+                    openRef.current = open
+                    onSelectOpenChange(open)
+                }}
+            >
+                <Tooltip {...tooltipProps}>
+                    {/* the tooltip wraps only the trigger, not the list: see useSelectTooltip */}
+                    <TooltipTrigger asChild>
+                        <div className="flex">
                             <SelectTrigger id="season-select" className="w-32">
                                 <SelectValue/>
                             </SelectTrigger>
-                            <SelectContent position='popper'>
-                                {ids.map((id) => (
-                                    <SelectItem key={id} value={id}>
-                                        {seasonIdToLabel(id)}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                </TooltipTrigger>
-                <TooltipContent side="top">Mousewheel to browse through time</TooltipContent>
-            </Tooltip>
+                        </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Mousewheel to browse through time</TooltipContent>
+                </Tooltip>
+                <SelectContent position='popper' onCloseAutoFocus={onCloseAutoFocus}>
+                    {ids.map((id) => (
+                        <SelectItem key={id} value={id}>
+                            {seasonIdToLabel(id)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
         </div>
     )
 }
