@@ -27,3 +27,9 @@ dist-ssr
 /CLAUDE.md
 /docs/jira.md
 /docs/layout-notes.md
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
