@@ -11,8 +11,12 @@ import {openPage, requireBackend} from './support/backend'
 // Needs the backend running (see playwright.config.ts): the season chooser's list comes from it.
 
 // wide enough that the chart's toolbar keeps every control inline rather than folding some into its "More" menu
-// (NHL-113), so the stat chooser is on the page with its own tooltip
+// (NHL-113), so the stat and line-type choosers are on the page with their own tooltips
 const VIEWPORT = {width: 1920, height: 1080}
+
+// narrow enough that the chart's toolbar folds the stat and line-type choosers into its "More" menu, whose rows carry
+// the tooltips there (shown left of the menu), and still wide enough for those tooltips to fit
+const MENU_VIEWPORT = {width: 900, height: 1080}
 
 // somewhere on every page with no tooltip of its own, to move the pointer off a chooser
 const AWAY = {x: 2, y: 700}
@@ -25,6 +29,9 @@ const CHOOSERS = [
     {path: '/nhl_standings', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/nhl_stats_chart', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat'},
+    {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type'},
+    {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat', inMenu: true},
+    {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type', inMenu: true},
     {path: '/nhl_playoffs', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/league_shape_quiz', trigger: '#quiz-season', tip: 'Mousewheel to browse through time'},
 ]
@@ -52,17 +59,23 @@ async function expectStaysHidden(tooltip: Locator, why: string, {soft = false} =
     await (soft ? expect.soft(tooltip, why) : expect(tooltip, why)).toBeHidden()
 }
 
+// opens the page, and the "More" menu for a chooser that lives in it, so the chooser is on screen
+async function openChooser(page: Page, path: string, inMenu: boolean) {
+    await page.setViewportSize(inMenu ? MENU_VIEWPORT : VIEWPORT)
+    await openPage(page, path)
+    if (inMenu) {
+        await page.getByRole('button', {name: 'More options'}).click()
+        await expect(page.locator('[data-slot="popover-content"]'), 'the "More" menu opened').toBeVisible()
+    }
+}
+
 requireBackend()
 
-test.beforeEach(async ({page}) => {
-    await page.setViewportSize(VIEWPORT)
-})
-
-for (const {path, trigger: triggerSelector, tip} of CHOOSERS) {
-    const name = `${path} ${triggerSelector}`
+for (const {path, trigger: triggerSelector, tip, inMenu = false} of CHOOSERS) {
+    const name = `${path} ${triggerSelector}${inMenu ? ' (in the "More" menu)' : ''}`
 
     test(`${name}: the tooltip hides while picking with the mouse and doesn't linger after`, async ({page}) => {
-        await openPage(page, path)
+        await openChooser(page, path, inMenu)
         const trigger = page.locator(triggerSelector)
         const tooltip = page.locator('[data-slot="tooltip-content"]').filter({hasText: tip})
         const options = page.getByRole('option')
@@ -96,7 +109,7 @@ for (const {path, trigger: triggerSelector, tip} of CHOOSERS) {
     })
 
     test(`${name}: the tooltip doesn't linger after picking with the keyboard`, async ({page}) => {
-        await openPage(page, path)
+        await openChooser(page, path, inMenu)
         const trigger = page.locator(triggerSelector)
         const tooltip = page.locator('[data-slot="tooltip-content"]').filter({hasText: tip})
         const options = page.getByRole('option')
@@ -108,7 +121,13 @@ for (const {path, trigger: triggerSelector, tip} of CHOOSERS) {
         await expect.soft(tooltip, 'the tooltip is hidden while the list is open').toBeHidden()
 
         const before = ((await trigger.textContent()) ?? '').trim()
+        // the list takes keys only once it has focused an item (its highlighted one); a key pressed before that is
+        // lost, and so is a pick made before the highlight has moved
+        const highlighted = page.locator('[role="option"][data-highlighted]')
+        await expect(highlighted).toHaveCount(1)
+        const startingAt = ((await highlighted.textContent()) ?? '').trim()
         await page.keyboard.press('ArrowDown')
+        await expect(highlighted).not.toHaveText(startingAt)
         await page.keyboard.press('Enter')
         await expect(page.getByRole('listbox')).toHaveCount(0)
         await expect(trigger, 'the pick took').not.toHaveText(before)
