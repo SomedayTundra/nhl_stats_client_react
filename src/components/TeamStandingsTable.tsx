@@ -302,9 +302,9 @@ export default function TeamStandingsTable() {
     return (
         <div className='h-full flex flex-col'>
             <div className='top-controls-container shrink-0 w-full flex flex-row items-center gap-4 py-2 px-4'>
-                <SeasonSelect value={resolvedSeason} onChange={setSeason}/>
+                <SeasonSelect value={resolvedSeason} onChange={setSeason} showLabel={false}/>
                 <div className='flex justify-start items-center'>
-                    <DatePickerWithNav id='date-picker' date={date} setDate={setDate} label='Date' tooltip='Date' minDate={minDate} maxDate={maxDate}/>
+                    <DatePickerWithNav id='date-picker' date={date} setDate={setDate} tooltip='Date' minDate={minDate} maxDate={maxDate}/>
                 </div>
                 <div className='flex justify-start'>
                     <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
