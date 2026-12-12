@@ -20,6 +20,7 @@ import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {deserializeDate, formatApiDateForDisplay, formatDateForApi, limitDateToYesterday, parseApiDateString, serializeDate} from '@/lib/date.ts'
 import {cn} from '@/lib/utils'
 import {useLocalStorageState} from '@/lib/useLocalStorageState.ts'
+import {type SelectTooltip, useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 import {useSeasonInfo} from '@/hooks/useSeasonInfo.ts'
 import {useTeamStats} from '@/hooks/useTeamStats.ts'
 import {getTeamLogoUrl, themedLogoFilename} from '@/lib/teamLogo.ts'
@@ -188,17 +189,32 @@ type MenuRowTooltipProps = {
     tip: string | undefined
     // the menu's popover content, whose left edge the tooltip must fit beside
     menu: HTMLElement | null
+    // for a row holding a <Select>: the select's tooltip state (see useSelectTooltip), so the row's tooltip hides
+    // while the list is open and isn't reopened as the list closes and hands focus back to the select (NHL-121)
+    selectTooltip?: SelectTooltip
     children: React.ReactElement
 }
 
-function MenuRowTooltip({tip, menu, children}: MenuRowTooltipProps) {
-    const [open, setOpen] = React.useState(false)
+// React bubbles events out of a portal along the component tree, so a row's portalled <Select> list reaches the row's
+// tooltip trigger as if the pointer or focus were on the row itself, and would keep reopening its tooltip. Marking
+// those events handled makes the trigger skip its own open handling for them (Radix checks defaultPrevented). Only
+// the events that open the tooltip are filtered; the ones that close it can go through.
+function ignoreEventsFromOutside(event: React.SyntheticEvent) {
+    if (!event.currentTarget.contains(event.target as Node)) {
+        event.preventDefault()
+    }
+}
+
+function MenuRowTooltip({tip, menu, selectTooltip, children}: MenuRowTooltipProps) {
+    const [ownOpen, setOwnOpen] = React.useState(false)
     if (tip === undefined) {
         return children
     }
+    const open = selectTooltip?.tooltipProps.open ?? ownOpen
+    const setOpen = selectTooltip?.tooltipProps.onOpenChange ?? setOwnOpen
     return (
         <Tooltip open={open} onOpenChange={(next) => setOpen(next && menu !== null && menuTipFits(menu, tip))}>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger asChild onPointerMove={ignoreEventsFromOutside} onFocus={ignoreEventsFromOutside}>{children}</TooltipTrigger>
             {/* avoidCollisions off: it's left of the menu or nowhere (menuTipFits decides which) */}
             <TooltipContent side='left' sideOffset={MENU_TIP_GAP_PX} avoidCollisions={false} className={MENU_TIP_CLASSES}>
                 {tip}
@@ -411,6 +427,11 @@ export default function TeamStandingsChart() {
         return () => wrapper.removeEventListener('wheel', handleWheel)
     }, [lineTypeWrapper, setLineType])
 
+    // the line-type select's tooltip state (NHL-121): its own tooltip inline, its row's in the "More" menu (only one of
+    // the two is ever mounted). The stat select inline keeps its own; in the menu it drives its row's, below.
+    const lineTypeTooltip = useSelectTooltip()
+    const statMenuTooltip = useSelectTooltip()
+
     // mouse wheel over the (closed) logo-size control steps it up/down, mirroring the line-type
     // combo's wheel support just above. Wheel down shrinks the logos (the common "scroll down =
     // zoom out" convention), wheel up grows them; setLogoSize's functional updater already clamps
@@ -620,41 +641,51 @@ export default function TeamStandingsChart() {
     const teamControl = <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
     const statControl = <StatSelector value={statName} onChange={handleStatChange}/>
     // in the menu its row carries the tooltip instead (see MenuRowTooltip)
-    const statMenuControl = <StatSelector value={statName} onChange={handleStatChange} showTooltip={false}/>
+    const statMenuControl = <StatSelector value={statName} onChange={handleStatChange} externalTooltip={statMenuTooltip}/>
 
-    const renderLineTypeSelect = () => (
-        <div ref={setLineTypeWrapper} className='flex'>
-            <Select
-                value={lineType}
-                onValueChange={handleLineTypeChange}
-                onOpenChange={(open) => {
-                    lineTypeOpenRef.current = open
-                }}
-            >
+    const renderLineTypeSelect = (showTooltip: boolean) => {
+        const trigger = (
+            <div className='flex'>
                 <SelectTrigger
+                    id='line-type-select'
                     style={lineTypeInputWidth !== undefined ? {width: `${lineTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}
                 >
                     <SelectValue placeholder='Select a line type'/>
                 </SelectTrigger>
-                <SelectContent position='popper'>
-                    {lineTypes.map((item) => (
-                        <SelectItem key={item} value={item}>
-                            {item}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    )
+            </div>
+        )
+        return (
+            <div ref={setLineTypeWrapper} className='flex'>
+                <Select
+                    value={lineType}
+                    onValueChange={handleLineTypeChange}
+                    onOpenChange={(open) => {
+                        lineTypeOpenRef.current = open
+                        lineTypeTooltip.onSelectOpenChange(open)
+                    }}
+                >
+                    {/* the tooltip wraps only the trigger, not the list: see useSelectTooltip */}
+                    {showTooltip ? (
+                        <Tooltip {...lineTypeTooltip.tooltipProps}>
+                            <TooltipTrigger asChild>
+                                {trigger}
+                            </TooltipTrigger>
+                            <TooltipContent side='top'>{MENU_ROW_TIPS.lineType}</TooltipContent>
+                        </Tooltip>
+                    ) : trigger}
+                    <SelectContent position='popper' onCloseAutoFocus={lineTypeTooltip.onCloseAutoFocus}>
+                        {lineTypes.map((item) => (
+                            <SelectItem key={item} value={item}>
+                                {item}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </div>
+        )
+    }
 
-    const lineTypeControl = (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <div className='flex shrink-0'>{renderLineTypeSelect()}</div>
-            </TooltipTrigger>
-            <TooltipContent side='top'>{MENU_ROW_TIPS.lineType}</TooltipContent>
-        </Tooltip>
-    )
+    const lineTypeControl = <div className='flex shrink-0'>{renderLineTypeSelect(true)}</div>
 
     // a plain Field, not wrapped in a FieldGroup: FieldGroup is a CSS size container
     // (@container/field-group), so its width ignores its own contents - it measured ~0px, and
@@ -705,11 +736,16 @@ export default function TeamStandingsChart() {
     const menuRowControl = (row: MenuRow): React.ReactNode => {
         switch (row) {
             case 'stat': return statMenuControl
-            case 'lineType': return renderLineTypeSelect()
+            case 'lineType': return renderLineTypeSelect(false)
             case 'dots': return renderDotsSwitch(false)
             case 'logoSize': return logoSizeStepper
             case 'iconMode': return iconModeSegmented
         }
+    }
+    // the rows that hold a <Select>, and its tooltip state
+    const menuRowSelectTooltip: Partial<Record<MenuRow, SelectTooltip>> = {
+        stat: statMenuTooltip,
+        lineType: lineTypeTooltip,
     }
     // the popover content, so a row's tooltip can check there's room for it left of the menu
     const [moreMenu, setMoreMenu] = React.useState<HTMLDivElement | null>(null)
@@ -718,7 +754,7 @@ export default function TeamStandingsChart() {
     const renderMenuRows = (rows: MenuRow[]) => (
         <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 text-sm'>
             {rows.map((row) => (
-                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu}>
+                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu} selectTooltip={menuRowSelectTooltip[row]}>
                     <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
                         <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
                         <div className='flex justify-end'>{menuRowControl(row)}</div>
