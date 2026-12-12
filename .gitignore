@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Environment files: never commit real values. .env.example (placeholders) and
+# .env.production (the public production API URL) are the only ones tracked.
+.env
+.env.*
+!.env.example
+!.env.production
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
