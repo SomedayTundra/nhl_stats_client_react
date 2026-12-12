@@ -1,3 +1,5 @@
+import type {TeamInfo} from '@/lib/teamGrouping.ts'
+
 /**
  * For the quiz page, we let the user manually choose how many teams they want to be asked to place.
  *
@@ -37,6 +39,19 @@ export function isTeamCountFraction(value: string): value is TeamCountFraction {
  */
 export function teamCountForFraction(fraction: TeamCountFraction, totalTeams: number): number {
     return Math.round(totalTeams * teamCountFractionMultipliers[fraction])
+}
+
+/**
+ * One drop of a team card onto a division during a round, right or wrong. A round keeps every one
+ * in order, and the post-quiz summary lists them in its "Guesses" table.
+ */
+export type QuizGuess = {
+    // 1-based, in the order the player made them
+    guessNumber: number
+    team: TeamInfo
+    // the division the card was dropped on
+    guessedDivision: string
+    correct: boolean
 }
 
 // a team is only considered "placed" when dropped on the division droppable whose id matches its

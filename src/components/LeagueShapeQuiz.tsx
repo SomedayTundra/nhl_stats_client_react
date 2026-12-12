@@ -8,7 +8,7 @@ import {TeamInfoCardView} from '@/components/TeamInfoCard.tsx'
 import QuizToolbar from '@/components/QuizToolbar.tsx'
 import {EraSelect} from '@/components/EraSelect.tsx'
 import {defaultSeasonId, getSeasonEntry, isValidSeasonId, validSeasonIds, type SeasonId} from '@/lib/seasonId.ts'
-import {divisionDroppableId, teamCountForFraction, type TeamCountFraction} from '@/lib/quiz.ts'
+import {divisionDroppableId, teamCountForFraction, type QuizGuess, type TeamCountFraction} from '@/lib/quiz.ts'
 import {useLocalStorageState} from '@/lib/useLocalStorageState.ts'
 import {useTeamInfo} from '@/hooks/useTeamInfo.ts'
 import type {TeamInfo} from '@/lib/teamGrouping.ts'
@@ -42,8 +42,11 @@ export default function LeagueShapeQuiz() {
     const [activeTeamAbbrev, setActiveTeamAbbrev] = React.useState<string | null>(null)
     const [showTeamNames, setShowTeamNames] = useLocalStorageState<boolean>('nhlStats.quiz.showTeamNames', true)
 
-    const [correctGuesses, setCorrectGuesses] = React.useState(0)
-    const [incorrectGuesses, setIncorrectGuesses] = React.useState(0)
+    // every drop onto a division this round, right or wrong, in order; the scoreboard's counts come
+    // from it, and the post-quiz summary lists it
+    const [guesses, setGuesses] = React.useState<QuizGuess[]>([])
+    const correctGuesses = guesses.filter((guess) => guess.correct).length
+    const incorrectGuesses = guesses.length - correctGuesses
 
     const [isRunning, setIsRunning] = React.useState(false)
 
@@ -85,8 +88,7 @@ export default function LeagueShapeQuiz() {
         setPendingRandomFraction(null)
         setUnplacedAbbrevs(new Set(chosenTeams.map((team) => team.teamAbbrev)))
         setRoundTeamCount(teamCount)
-        setCorrectGuesses(0)
-        setIncorrectGuesses(0)
+        setGuesses([])
         setCompletedRound(null)
         setGoSeason(season)
         setIsRunning(true)
@@ -103,8 +105,7 @@ export default function LeagueShapeQuiz() {
         setPrevSeason(season)
         setUnplacedAbbrevs(new Set())
         setIsRunning(false)
-        setCorrectGuesses(0)
-        setIncorrectGuesses(0)
+        setGuesses([])
         setGoSeason(null)
     }
 
@@ -132,11 +133,16 @@ export default function LeagueShapeQuiz() {
         const team = teams?.find((candidate) => candidate.teamAbbrev === abbrev)
         const isCorrectSlot = team !== undefined && overId === divisionDroppableId(team.conferenceName ?? 'NA', team.divisionName)
 
-        // update the scoreboard
-        const nextCorrectGuesses = correctGuesses + (isCorrectSlot ? 1 : 0)
-        const nextIncorrectGuesses = incorrectGuesses + (isCorrectSlot ? 0 : 1)
-        setCorrectGuesses(nextCorrectGuesses)
-        setIncorrectGuesses(nextIncorrectGuesses)
+        // record the guess, which also updates the scoreboard. The board draws a drop zone for every
+        // division any team is in, so the division dropped on is the one some team's id matches.
+        const guessedDivision = teams?.find((candidate) => divisionDroppableId(candidate.conferenceName ?? 'NA', candidate.divisionName) === overId)?.divisionName
+        const nextGuesses = team === undefined ? guesses : [...guesses, {
+            guessNumber: guesses.length + 1,
+            team,
+            guessedDivision: guessedDivision ?? overId,
+            correct: isCorrectSlot,
+        }]
+        setGuesses(nextGuesses)
 
         if (!isCorrectSlot) {
             return
@@ -152,11 +158,10 @@ export default function LeagueShapeQuiz() {
             setIsRunning(false)
             setCompletedRound({
                 teamsSorted: roundTeamCount,
-                correctGuesses: nextCorrectGuesses,
-                incorrectGuesses: nextIncorrectGuesses,
+                guesses: nextGuesses,
                 era: getSeasonEntry(season)?.name ?? season,
+                eraDetail: getSeasonEntry(season)?.description ?? '',
                 totalTeams: teams?.length ?? 0,
-                showTeamNames,
             })
         }
     }
@@ -168,18 +173,17 @@ export default function LeagueShapeQuiz() {
         const chosenTeams = pickRandomTeams(teams, teamCount)
         setUnplacedAbbrevs(new Set(chosenTeams.map((team) => team.teamAbbrev)))
         setRoundTeamCount(teamCount)
-        setCorrectGuesses(0)
-        setIncorrectGuesses(0)
+        setGuesses([])
         setCompletedRound(null)
         setGoSeason(season)
         setIsRunning(true)
     }
 
-    // the toolbar has already rolled (and applied) the team-count fraction; roll the era +
-    // show-names here, then let the effect above launch the round once the new era loads
+    // the toolbar has already rolled (and applied) the team-count fraction; roll the era here, then
+    // let the effect above launch the round once the new era loads. "Show Team Names" is left as the
+    // player set it.
     function handleRandomizeAndGo(fraction: TeamCountFraction) {
         setSeason(randomOf(validSeasonIds))
-        setShowTeamNames(Math.random() < 0.5)
         setPendingRandomFraction(fraction)
     }
 
