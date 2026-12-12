@@ -32,8 +32,10 @@ const combined = execFileSync('git', ['ls-files', 'patch-notes'], {encoding: 'ut
     .filter(file => file.endsWith('.md'))
     .flatMap(file => readFileSync(file, 'utf8').split(/\r?\n/)
         .map((line, i) => ({line, at: `${file}:${i + 1}`}))
-        .filter(({line}) => line.startsWith('- ') ? leadingLabels(line.slice(2)).combined
-            : line.startsWith('`') && leadingLabels(line).combined))
+        // ticket pills come first, so skip them to reach the labels
+        .map(({line, at}) => ({line, at, pills: (line.startsWith('- ') ? line.slice(2) : line)
+            .replace(/^(?:(\*\*|\*|)\[[A-Z]+-\d+]\1\s*)+/, '')}))
+        .filter(({pills}) => pills.startsWith('`') && leadingLabels(pills).combined))
 if (combined.length > 0) {
     problems.push(
         'These lines join several labels in one pill. Give each name its own backticks (`CHART` `SERVER`):',

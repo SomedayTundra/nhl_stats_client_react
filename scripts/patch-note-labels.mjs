@@ -142,40 +142,42 @@ export function leadingLabels(bullet, {anyCase = false} = {}) {
 
 /**
  * The pills at the start of a bullet's text (without its "- "), labels and tickets in any order: its label names as
- * written, its tickets ({id, text}, where text keeps any bold or italic), the whitespace after each ticket, and the
- * text after them all.
+ * written, its tickets ({id, text}, where text keeps any bold or italic), whether tickets written next to each other
+ * were all written with no space between them (`tight`), and the text after them all.
  */
 function splitPills(bullet) {
-    const names = [], tickets = [], gaps = []
+    const names = [], tickets = [], ticketGaps = []
     let rest = bullet
+    let gapAfterTicket = null // the whitespace after the last pill, when that pill was a ticket
     for (;;) {
         const labels = leadingLabels(rest)
         names.push(...labels.names)
+        if (labels.names.length > 0) gapAfterTicket = null
         rest = labels.rest
         const m = rest.match(LEADING_TICKET)
         if (!m) break
+        if (gapAfterTicket !== null) ticketGaps.push(gapAfterTicket)
         tickets.push({id: m[2], text: m[0].trimEnd()})
-        gaps.push(m[3])
+        gapAfterTicket = m[3]
         rest = rest.slice(m[0].length)
     }
-    return {names, tickets, gaps, rest}
+    const tight = ticketGaps.length > 0 && ticketGaps.every(gap => gap === '')
+    return {names, tickets, tight, rest}
 }
 
 /**
- * Puts the pills at the start of a bullet's text (without its "- ") in order: one pill per label name,
- * alphabetically, then the ticket ids ([NHL-55], **[NHL-29]**) alphabetically. A combined `A + B` label is split into
- * `A` `B`. Names are sorted as written: MISC is not dropped, since a label written by hand says what its author meant.
- * Text after the pills is left alone.
+ * Puts the pills at the start of a bullet's text (without its "- ") in order: the ticket ids ([NHL-55], **[NHL-29]**)
+ * alphabetically, then one pill per label name, alphabetically. A combined `A + B` label is split into `A` `B`. Names
+ * are sorted as written: MISC is not dropped, since a label written by hand says what its author meant. Text after
+ * the pills is left alone.
  */
 export function orderPills(bullet) {
-    const {names, tickets, gaps, rest} = splitPills(bullet)
+    const {names, tickets, tight, rest} = splitPills(bullet)
     if (names.length === 0 && tickets.length === 0) return bullet
-    tickets.sort((a, b) => byName(a.id, b.id))
-    const label = [...new Set(names)].sort(byName).map(name => `\`${name}\``)
-    const pills = [...label, ...tickets.map(ticket => ticket.text)]
-    // Between tickets keep the spacing they had ([NHL-1][NHL-2] stays tight); anything else gets one space.
-    return pills.map((pill, i) => pill + (i === pills.length - 1 ? '' : i >= label.length ? gaps[i - label.length] : ' ')).join('')
-        + (rest ? ' ' + rest : '')
+    // Tickets written with no space between them ([NHL-1][NHL-2]) stay that way; every other gap is one space.
+    const ticketPills = [...tickets].sort((a, b) => byName(a.id, b.id)).map(ticket => ticket.text).join(tight ? '' : ' ')
+    const labelPills = [...new Set(names)].sort(byName).map(name => `\`${name}\``).join(' ')
+    return [ticketPills, labelPills, rest].filter(Boolean).join(' ')
 }
 
 /** True for a line that holds nothing but pills: the row a group of bullets sits under. */

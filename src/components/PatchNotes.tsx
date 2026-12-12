@@ -3,9 +3,9 @@ import Markdown, {type Components} from 'react-markdown'
 import {patchNotes} from '@/lib/patchNotes.ts'
 import patchNoteLabels from '@/lib/patchNoteLabels.json'
 
-// Bullets are grouped under a row of inline-code labels naming the areas they touch, one name per code span: a
-// client component from the NHL Stats Jira space (`CHART`) or `SERVER`, several written side by side (`CHART`
-// `SERVER`), followed by any ticket ids.
+// Bullets are grouped under a row of pills: any ticket ids first, then inline-code labels naming the areas they
+// touch, one name per code span: a client component from the NHL Stats Jira space (`CHART`) or `SERVER`, several
+// written side by side (`CHART` `SERVER`).
 // A code span holding exactly one name from patchNoteLabels.json renders as a grey pill, and one holding only a
 // ticket id renders as a ticket pill; any other inline code is left as ordinary code.
 const LABELS = new Set(patchNoteLabels.map(label => label.name))

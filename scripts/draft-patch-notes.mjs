@@ -229,7 +229,7 @@ function summarize(clientCommits, serverCommits, voiceExample) {
         '  `server` `jira`, keeps them as written, right after the commit ids: "- {C2} `quiz` The ...".',
         '- Keep Jira ticket ids, written as [NHL-55] right after the commit ids. Drop "no Jira" in any',
         '  capitalization, with or without square brackets: [no JIRA], no Jira, [No Jira], etc.',
-        '- The published notes group their bullets under lines of labels such as `CHART` `SERVER` [NHL-5].',
+        '- The published notes group their bullets under lines of labels such as [NHL-5] `CHART` `SERVER`.',
         '  Don\'t write those lines: they are built later from the ids that start each bullet.',
         '- Output only the Markdown. No title, no frontmatter, no preamble.',
         style && `\nHouse style, which overrides the above where they disagree:\n${style}`,
@@ -335,7 +335,7 @@ const name = target?.name ?? `${today}.md`
 // With an open draft, cursors advance even when no bullets were added.
 const merged = target && notes ? mergeNotes(target.body, notes) : target?.body ?? notes
 // Bullets are grouped under rows of pills, one row per run of bullets with the same pills, hand-edited ones included;
-// each row's pills are in order (labels, then tickets, each alphabetically).
+// each row's pills are in order (tickets, then labels, each alphabetically).
 const body = tidyPills(merged)
 // The page builds the title from the date, so only a hand-written title is carried forward.
 const meta = {
