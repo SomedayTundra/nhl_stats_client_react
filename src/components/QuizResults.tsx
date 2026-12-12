@@ -1,14 +1,15 @@
 'use client'
 
+import {QuizGuessesTable} from '@/components/QuizGuessesTable.tsx'
+import type {QuizGuess} from '@/lib/quiz.ts'
 import {cn} from '@/lib/utils.ts'
 
 type QuizResultsProps = {
     teamsSorted: number
-    correctGuesses: number
-    incorrectGuesses: number
+    guesses: QuizGuess[]
     era: string
+    eraDetail: string
     totalTeams: number
-    showTeamNames: boolean
 }
 
 function scoreColor(scorePercent: number): string {
@@ -30,23 +31,25 @@ function scoreTitle(scorePercent: number): string {
 // frozen), so fiddling with the era / team-count / show-names controls afterwards leaves it
 // untouched - only the next "Go!" clears it. Sized in cqh/cqw units (see .quiz-results in
 // index.css) so it scales to the bucket panel instead of being a full-screen overlay.
-export function QuizResults({teamsSorted, correctGuesses, incorrectGuesses, era, totalTeams, showTeamNames}: QuizResultsProps) {
-    const scorePercent = Math.round((correctGuesses / (correctGuesses + incorrectGuesses)) * 100)
+export function QuizResults({teamsSorted, guesses, era, eraDetail, totalTeams}: QuizResultsProps) {
+    const correctGuesses = guesses.filter((guess) => guess.correct).length
+    const scorePercent = Math.round((correctGuesses / guesses.length) * 100)
 
     return (
         <div className="quiz-results">
             <span className="quiz-results-title">{scoreTitle(scorePercent)}</span>
             <span className="quiz-results-line">
-                You correctly sorted {teamsSorted} teams in {correctGuesses + incorrectGuesses} attempts
+                You correctly sorted {teamsSorted} teams in {guesses.length} attempts
             </span>
             <span className="quiz-results-line rounded-md bg-(--quiz-pill-bg) px-3 py-0.5">
                 Your score is: <span className={cn('font-bold', scoreColor(scorePercent))}>{scorePercent}%</span>
             </span>
             <div className="quiz-results-details">
                 <div>Era: {era}</div>
+                {eraDetail && <div>Detail: {eraDetail}</div>}
                 <div>Number of teams: {teamsSorted} out of {totalTeams}</div>
-                <div>Show team names: {String(showTeamNames).toUpperCase()}</div>
             </div>
+            <QuizGuessesTable guesses={guesses}/>
         </div>
     )
 }

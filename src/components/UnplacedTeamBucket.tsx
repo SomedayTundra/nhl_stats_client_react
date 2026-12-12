@@ -3,17 +3,19 @@ import {TeamInfoCard} from '@/components/TeamInfoCard.tsx'
 import {QuizResults} from '@/components/QuizResults.tsx'
 import {QuizScoreboard} from '@/components/QuizScoreboard.tsx'
 
+import type {QuizGuess} from '@/lib/quiz.ts'
 import type {TeamInfo} from '@/lib/teamGrouping.ts'
 
 export const UNPLACED_TEAM_BUCKET_DROPPABLE_ID = 'unplaced-team-bucket'
 
 export type QuizResultsSummary = {
     teamsSorted: number
-    correctGuesses: number
-    incorrectGuesses: number
+    // every guess of the round, in order; the right/wrong counts come from these
+    guesses: QuizGuess[]
     era: string
+    // the era's flavor text from the timeline (SeasonEntry.description)
+    eraDetail: string
     totalTeams: number
-    showTeamNames: boolean
 }
 
 type UnplacedTeamBucketProps = {

@@ -48,7 +48,7 @@ export default function QuizToolbar({showTeamNames, onShowTeamNamesChange, onRan
     }
 
     // roll the team-count fraction here (this component owns it), then let the parent roll the
-    // era + show-names and kick off the round
+    // era and kick off the round ("Show Team Names" isn't randomized)
     const handleRandomizeAndGo = () => {
         const fraction = randomOf(teamCountFractions)
         setTeamCountFraction(fraction)
