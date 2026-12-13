@@ -95,7 +95,12 @@ export default function QuizToolbar({showTeamNames, onShowTeamNamesChange, onRan
     return (
         <div className="flex flex-row items-center gap-4">
             <div className="flex flex-row items-center gap-2 shrink-0">
-                <FieldLabel htmlFor="quiz-team-count" className="whitespace-nowrap">Number of teams:</FieldLabel>
+                {/* the labels shorten as the toolbar narrows (it's a container: see LeagueShapeQuiz):
+                    "Show Team Names" first, as it saves the most, then this one */}
+                <FieldLabel htmlFor="quiz-team-count" className="whitespace-nowrap">
+                    <span className="hidden @min-[26rem]:inline">Number of teams:</span>
+                    <span className="@min-[26rem]:hidden">Teams:</span>
+                </FieldLabel>
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <div ref={wheelWrapperRef} className="flex">
@@ -119,12 +124,15 @@ export default function QuizToolbar({showTeamNames, onShowTeamNamesChange, onRan
                             </Select>
                         </div>
                     </TooltipTrigger>
-                    <TooltipContent side="top">100%, 75%, 50%, or 25%</TooltipContent>
+                    <TooltipContent side="top" className="text-center">Sort 100%, 75%, 50%, or 25%<br/>of the teams</TooltipContent>
                 </Tooltip>
             </div>
             <div className="flex flex-row items-center gap-2 shrink-0">
-                <Switch id="quiz-show-team-names" checked={showTeamNames} onCheckedChange={onShowTeamNamesChange}/>
-                <FieldLabel htmlFor="quiz-show-team-names" className="whitespace-nowrap">Show Team Names</FieldLabel>
+                <Switch id="quiz-show-team-names" checked={showTeamNames} onCheckedChange={onShowTeamNamesChange} aria-label="Show Team Names"/>
+                <FieldLabel htmlFor="quiz-show-team-names" className="whitespace-nowrap">
+                    <span className="hidden @min-[31rem]:inline">Show Team Names</span>
+                    <span className="@min-[31rem]:hidden">Names</span>
+                </FieldLabel>
             </div>
             <div className="ml-auto flex flex-row items-center">
                 <Tooltip>

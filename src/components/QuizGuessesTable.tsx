@@ -43,7 +43,8 @@ function sortGuesses(guesses: QuizGuess[], sorting: Sorting): QuizGuess[] {
 }
 
 // Every guess of a finished round, listed under the post-quiz summary (QuizResults). Sized in
-// cqh units like the rest of .quiz-results; see .quiz-guesses in index.css.
+// cqh units like the rest of .quiz-results; see .quiz-guesses in index.css. The table is the one
+// part of the results that scrolls: its heading stays above it and its header row stays put.
 export function QuizGuessesTable({guesses}: {guesses: QuizGuess[]}) {
     const [sorting, setSorting] = React.useState<Sorting>(DEFAULT_SORTING)
 
@@ -53,9 +54,13 @@ export function QuizGuessesTable({guesses}: {guesses: QuizGuess[]}) {
             : {id: column.id, desc: column.firstDesc ?? false})
     }
 
+    const headingId = React.useId()
+
     return (
-        <table className='quiz-guesses'>
-            <caption className='quiz-guesses-caption'>Guesses</caption>
+        <section className='quiz-guesses-block' aria-labelledby={headingId}>
+        <h2 id={headingId} className='quiz-guesses-caption'>Guesses</h2>
+        <div className='quiz-guesses-scroller'>
+        <table className='quiz-guesses' aria-labelledby={headingId}>
             <thead>
             <tr>
                 {COLUMNS.map((column) => {
@@ -83,8 +88,8 @@ export function QuizGuessesTable({guesses}: {guesses: QuizGuess[]}) {
                 <tr key={guess.guessNumber}>
                     <td className='tabular-nums'>{guess.guessNumber}</td>
                     <td>
-                        {/* the panel is dark on Aurora, so this crest follows the theme (unlike the pale quiz cards) */}
-                        <TeamLogo logo={guess.team.logo} logoDark={guess.team.logoDark} size='1x' alt={guess.team.teamName} className='quiz-guesses-logo'/>
+                        {/* the table sits on the team cards' pale ice in both themes, so the light crest, as on the cards */}
+                        <TeamLogo logo={guess.team.logo} size='1x' alt={guess.team.teamName} className='quiz-guesses-logo'/>
                     </td>
                     <td title={guess.team.teamName}>{guess.team.teamAbbrev}</td>
                     <td>{guess.guessedDivision}</td>
@@ -97,5 +102,7 @@ export function QuizGuessesTable({guesses}: {guesses: QuizGuess[]}) {
             ))}
             </tbody>
         </table>
+        </div>
+        </section>
     )
 }

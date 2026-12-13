@@ -14,7 +14,7 @@ export function TeamInfoCardView({info, showTeamNames = true, dragOverlay = fals
     return (
         <div className={dragOverlay ? 'team-info-card team-info-card-drag-overlay' : 'team-info-card'}>
             <div className='team-logo-and-name font-normal'>
-                {/* light crests in every theme: the cards stay pale on Aurora (--team-card-bg), where the
+                {/* light crests in every theme: the cards stay pale "ice" on Aurora (--quiz-ice), where the
                     white-outlined dark crests wash out. Pass logoDark={info.logoDark} if the cards go dark. */}
                 <TeamLogo logo={info.logo} size='2x' alt='logo' loading='eager'/>
                 {showTeamNames && <span className='team-name-label'>{info.teamName}</span>}
