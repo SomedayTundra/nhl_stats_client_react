@@ -7,6 +7,12 @@ import {useCallback, useRef, useState} from 'react'
 //
 // Spread `tooltipProps` onto the <Tooltip>, call `onSelectOpenChange` from the <Select>'s onOpenChange, and pass
 // `onCloseAutoFocus` to its <SelectContent>.
+//
+// The chart's "More" menu breaks the wrap-only-the-trigger rule: its row tooltips wrap the whole row, select and all,
+// so they can sit beside the menu. MenuRowTooltip (TeamStandingsChart.tsx) makes up for it by ignoring events that
+// come from outside the row's own DOM, i.e. from the portalled list.
+export type SelectTooltip = ReturnType<typeof useSelectTooltip>
+
 export function useSelectTooltip() {
     const [tooltipOpen, setTooltipOpen] = useState(false)
     const selectOpenRef = useRef(false)

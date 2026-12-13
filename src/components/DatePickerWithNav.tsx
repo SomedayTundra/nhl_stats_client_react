@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field } from "@/components/ui/field"
 import {
     Popover,
     PopoverContent,
@@ -48,7 +48,6 @@ type DatePickerWithNavProps = {
     date: Date
     setDate: (date:Date) => void
     tooltip: string
-    label?: string
     // when set, days outside [minDate, maxDate] are disabled in the calendar and the -/+ nav
     // buttons clamp to (and disable at) these bounds
     minDate?: Date
@@ -60,7 +59,7 @@ type DatePickerWithNavProps = {
     wingsCanOpen?: boolean
 }
 
-export default function DatePickerWithNav({id, date, setDate, tooltip, label, minDate, maxDate, wings = false, wingsCanOpen = true}: DatePickerWithNavProps) {
+export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, maxDate, wings = false, wingsCanOpen = true}: DatePickerWithNavProps) {
     const dateFormat = "MM-dd-yyyy";
 
     const [open, setOpen] = useState(false);
@@ -194,9 +193,6 @@ export default function DatePickerWithNav({id, date, setDate, tooltip, label, mi
     // hovered while folded.
     return (
         <Field className="w-auto flex-row items-center" orientation="horizontal">
-            {label && (
-                <FieldLabel htmlFor={id} className="justify-start shrink-0">{label}:</FieldLabel>
-            )}
             {wings ? (
                 <div
                     data-wings-group

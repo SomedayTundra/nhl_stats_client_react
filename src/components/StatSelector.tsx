@@ -3,7 +3,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import * as React from 'react'
 import {useEffect, useRef} from 'react'
 import {isStatType, statNames, statToLabel} from '@/lib/stat.ts'
-import {useSelectTooltip} from '@/lib/useSelectTooltip.ts'
+import {type SelectTooltip, useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 
 // the longest (string.length) choice in the statNames array
 const longestStatLabel = statNames.map(statToLabel).reduce((longestStatLabelSoFar, statLabel) => (statLabel.length > longestStatLabelSoFar.length) ? statLabel : longestStatLabelSoFar)
@@ -21,11 +21,12 @@ export const STAT_SELECTOR_TIP = 'Mousewheel to change the displayed stat'
 type StatSelectorProps = {
     value: string,
     onChange: (stat: string) => void
-    // false when something around the control (the chart's "More" menu row) shows the tip instead
-    showTooltip?: boolean
+    // given when something around the control (the chart's "More" menu row) shows the tip instead: the control draws
+    // no tooltip of its own and drives this one, so it still hides while the list is open
+    externalTooltip?: SelectTooltip
 }
 
-export function StatSelector({value, onChange, showTooltip = true} : StatSelectorProps) {
+export function StatSelector({value, onChange, externalTooltip} : StatSelectorProps) {
     // latest-value refs so the mousewheel listener can be bound once, instead of re-subscribed on every
     // step (the selection changes on each wheel tick)
     const wrapperRef = useRef<HTMLDivElement | null>(null)
@@ -100,7 +101,8 @@ export function StatSelector({value, onChange, showTooltip = true} : StatSelecto
         return () => observer.disconnect()
     }, [])
 
-    const {tooltipProps, onSelectOpenChange, onCloseAutoFocus} = useSelectTooltip()
+    const ownTooltip = useSelectTooltip()
+    const {tooltipProps, onSelectOpenChange, onCloseAutoFocus} = externalTooltip ?? ownTooltip
 
     const trigger = (
         <div className='flex'>
@@ -132,7 +134,7 @@ export function StatSelector({value, onChange, showTooltip = true} : StatSelecto
                 }}
             >
                 {/* the tooltip wraps only the trigger, not the list: see useSelectTooltip */}
-                {showTooltip ? (
+                {externalTooltip === undefined ? (
                     <Tooltip {...tooltipProps}>
                         <TooltipTrigger asChild>
                             {trigger}

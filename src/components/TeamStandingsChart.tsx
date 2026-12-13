@@ -15,11 +15,12 @@ import {SeasonSelect} from '@/components/SeasonSelect.tsx'
 import TeamChooser from '@/components/TeamChooser.tsx'
 import {Button} from '@/components/ui/button'
 import {Switch} from '@/components/ui/switch'
-import {Field, FieldLabel} from '@/components/ui/field.tsx'
+import {Field} from '@/components/ui/field.tsx'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {deserializeDate, formatApiDateForDisplay, formatDateForApi, limitDateToYesterday, parseApiDateString, serializeDate} from '@/lib/date.ts'
 import {cn} from '@/lib/utils'
 import {useLocalStorageState} from '@/lib/useLocalStorageState.ts'
+import {type SelectTooltip, useSelectTooltip} from '@/lib/useSelectTooltip.ts'
 import {useSeasonInfo} from '@/hooks/useSeasonInfo.ts'
 import {useTeamStats} from '@/hooks/useTeamStats.ts'
 import {getTeamLogoUrl, themedLogoFilename} from '@/lib/teamLogo.ts'
@@ -28,7 +29,7 @@ import {type DateRange, rangeAfterFromMove, rangeAfterToMove} from '@/lib/dateRa
 import {useNavigate} from '@tanstack/react-router'
 import {STAT_SELECTOR_TIP, StatSelector} from '@/components/StatSelector.tsx'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
-import {isStatType, showStatAsPercent, statToLabel, type StatType} from '@/lib/stat.ts'
+import {isStatType, showStatAsPercent, statOverRange, statToLabel, type StatType} from '@/lib/stat.ts'
 
 const lineTypes = [
     'basis', 'bump', 'linear', 'monotone', 'natural', 'step',
@@ -112,25 +113,37 @@ function formatPercent(value: number | string | undefined): string {
 }
 
 
+// NHL-124: what the chart plots. 'season' is each team's season-to-date stat on each day; 'range'
+// counts only the games since the range's first day (see statOverRange), so every line starts at zero
+const chartModes = ['range', 'season'] as const
+type ChartMode = typeof chartModes[number]
+
+function isChartMode(value: string): value is ChartMode {
+    return (chartModes as readonly string[]).includes(value)
+}
+
+const CHART_MODE_OPTIONS: { mode: ChartMode, label: string, tooltip: string }[] = [
+    {mode: 'range', label: 'Range', tooltip: 'Count only the games in the date range: every team starts at zero on the From date'},
+    {mode: 'season', label: 'Season', tooltip: 'Show each team\'s season totals'},
+]
+
 // NHL-113: the toolbar is always one row. As room runs out it steps through these layouts, each
-// giving up a little more than the one before, and uses the first that fits: the least-used
-// controls fold into the "More" menu one at a time, then the date range drops its label, then its
-// nav buttons fold into wings (hidden under each date, sliding out on hover - see
-// DatePickerWithNav), and last the stat picker joins the menu too.
+// giving up a little more than the one before, and uses the first that fits: the Range/Season
+// switch's place goes to wings for the date range's nav buttons (hidden under each date, sliding
+// out on hover - see DatePickerWithNav), then the switch folds into the "More" menu, and last the
+// stat picker joins it too.
 //
 // NHL-92: the logo size and the sidebar's swatches/logos choice live in the "More" menu for good,
-// below whatever else has folded into it, so the menu is always there.
-type InlineRow = 'stat' | 'lineType' | 'dots'
-type MenuRow = InlineRow | 'logoSize' | 'iconMode'
-const INLINE_ROW_ORDER: InlineRow[] = ['stat', 'lineType', 'dots']
-const MENU_ONLY_ROWS: MenuRow[] = ['logoSize', 'iconMode']
-type ToolbarLayout = { dates: 'full-label' | 'full' | 'wings-label' | 'wings', inline: InlineRow[] }
+// below whatever else has folded into it, so the menu is always there. NHL-124: so do the line
+// type and Show dots.
+type InlineRow = 'stat' | 'mode'
+type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode'
+const INLINE_ROW_ORDER: InlineRow[] = ['stat', 'mode']
+const MENU_ONLY_ROWS: MenuRow[] = ['lineType', 'dots', 'logoSize', 'iconMode']
+type ToolbarLayout = { dates: 'full' | 'wings', inline: InlineRow[] }
 const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
-    {dates: 'full-label', inline: ['stat', 'lineType', 'dots']},
-    {dates: 'full-label', inline: ['stat', 'lineType']},
-    {dates: 'full-label', inline: ['stat']},
-    {dates: 'full', inline: ['stat']},
-    {dates: 'wings-label', inline: ['stat']},
+    {dates: 'full', inline: ['stat', 'mode']},
+    {dates: 'wings', inline: ['stat', 'mode']},
     {dates: 'wings', inline: ['stat']},
     {dates: 'wings', inline: []},
 ]
@@ -141,10 +154,12 @@ function menuRows(layout: ToolbarLayout): MenuRow[] {
 }
 
 // each "More" menu row's tooltip: the same one the control shows inline, where it has one ("Show
-// dots" has none). The logo size and swatches/logos choice are menu-only now (NHL-92) but keep the
-// tips they had inline, the latter reworded for the two-button control that replaces the toggle.
+// dots" has none, and the Range/Season switch's two buttons carry their own). The logo size and
+// swatches/logos choice are menu-only now (NHL-92) but keep the tips they had inline, the latter
+// reworded for the two-button control that replaces the toggle.
 const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
     stat: STAT_SELECTOR_TIP,
+    mode: undefined,
     lineType: 'Line Type',
     dots: undefined,
     logoSize: 'Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)',
@@ -153,8 +168,8 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
 
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
 const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
-    season: 210, 'dates:full-label': 735, 'dates:full': 645, 'dates:wings-label': 420, 'dates:wings': 330,
-    teams: 160, stat: 160, lineType: 135, dots: 125, more: 36,
+    season: 145, 'dates:full': 635, 'dates:wings': 311,
+    teams: 155, stat: 160, mode: 175, more: 41,
 }
 // slack so a rounding pixel or two never tips the last item into overlapping the edge
 const TOOLBAR_FIT_SLACK_PX = 8
@@ -188,17 +203,32 @@ type MenuRowTooltipProps = {
     tip: string | undefined
     // the menu's popover content, whose left edge the tooltip must fit beside
     menu: HTMLElement | null
+    // for a row holding a <Select>: the select's tooltip state (see useSelectTooltip), so the row's tooltip hides
+    // while the list is open and isn't reopened as the list closes and hands focus back to the select (NHL-121)
+    selectTooltip?: SelectTooltip
     children: React.ReactElement
 }
 
-function MenuRowTooltip({tip, menu, children}: MenuRowTooltipProps) {
-    const [open, setOpen] = React.useState(false)
+// React bubbles events out of a portal along the component tree, so a row's portalled <Select> list reaches the row's
+// tooltip trigger as if the pointer or focus were on the row itself, and would keep reopening its tooltip. Marking
+// those events handled makes the trigger skip its own open handling for them (Radix checks defaultPrevented). Only
+// the events that open the tooltip are filtered; the ones that close it can go through.
+function ignoreEventsFromOutside(event: React.SyntheticEvent) {
+    if (!event.currentTarget.contains(event.target as Node)) {
+        event.preventDefault()
+    }
+}
+
+function MenuRowTooltip({tip, menu, selectTooltip, children}: MenuRowTooltipProps) {
+    const [ownOpen, setOwnOpen] = React.useState(false)
     if (tip === undefined) {
         return children
     }
+    const open = selectTooltip?.tooltipProps.open ?? ownOpen
+    const setOpen = selectTooltip?.tooltipProps.onOpenChange ?? setOwnOpen
     return (
         <Tooltip open={open} onOpenChange={(next) => setOpen(next && menu !== null && menuTipFits(menu, tip))}>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger asChild onPointerMove={ignoreEventsFromOutside} onFocus={ignoreEventsFromOutside}>{children}</TooltipTrigger>
             {/* avoidCollisions off: it's left of the menu or nowhere (menuTipFits decides which) */}
             <TooltipContent side='left' sideOffset={MENU_TIP_GAP_PX} avoidCollisions={false} className={MENU_TIP_CLASSES}>
                 {tip}
@@ -224,6 +254,71 @@ function dateWingsFitWindow(root: HTMLElement): boolean {
     }
     return fromGroup.getBoundingClientRect().left - leftWing.offsetWidth >= 0
         && toGroup.getBoundingClientRect().right + rightWing.offsetWidth <= document.documentElement.clientWidth
+}
+
+// NHL-124: two buttons that act as one control, styled like the Playoffs page's Bracket/Wildcard
+// switch, and like it flipping once per mousewheel gesture: events closer together than this count
+// as one gesture, measured from the gesture's previous event (not its previous flip), so one long
+// swipe doesn't bounce back and forth
+const MODE_WHEEL_GESTURE_GAP_MS = 120
+
+function ChartModeSwitch({mode, onChange}: { mode: ChartMode, onChange: (mode: ChartMode) => void }) {
+    // its own element and listener, so it works the same inline and in the "More" menu
+    const groupRef = React.useRef<HTMLDivElement | null>(null)
+    const modeRef = React.useRef(mode)
+    const onChangeRef = React.useRef(onChange)
+    const lastWheelAtRef = React.useRef(-Infinity)
+    React.useEffect(() => {
+        modeRef.current = mode
+        onChangeRef.current = onChange
+    })
+
+    // native, non-passive wheel listener: React's synthetic onWheel is passive, so it can't
+    // preventDefault the page scroll. Either direction flips to the other mode
+    React.useEffect(() => {
+        const group = groupRef.current
+        if (group === null) {
+            return
+        }
+        const handleWheel = (event: WheelEvent) => {
+            if (Math.abs(event.deltaY) < 1) {
+                return
+            }
+            event.preventDefault()
+            const continuesGesture = event.timeStamp - lastWheelAtRef.current < MODE_WHEEL_GESTURE_GAP_MS
+            lastWheelAtRef.current = event.timeStamp
+            if (!continuesGesture) {
+                onChangeRef.current(modeRef.current === 'range' ? 'season' : 'range')
+            }
+        }
+        group.addEventListener('wheel', handleWheel, {passive: false})
+        return () => group.removeEventListener('wheel', handleWheel)
+    }, [])
+
+    return (
+        <div ref={groupRef} role='group' aria-label='Chart values' className='inline-flex rounded-md border border-neutral-800 dark:border-input overflow-hidden shrink-0'>
+            {CHART_MODE_OPTIONS.map(({mode: option, label, tooltip}) => (
+                <Tooltip key={option}>
+                    <TooltipTrigger asChild>
+                        <button
+                            type='button'
+                            aria-pressed={mode === option}
+                            onClick={() => onChange(option)}
+                            className={cn(
+                                'h-9 px-4 text-sm font-medium select-none not-first:border-l border-neutral-800 dark:border-input',
+                                mode === option
+                                    ? 'bg-st-accent text-st-accent-ink'
+                                    : 'hover:bg-accent hover:text-accent-foreground',
+                            )}
+                        >
+                            {label}
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent side='top' className='max-w-xs text-balance'>{tooltip}</TooltipContent>
+                </Tooltip>
+            ))}
+        </div>
+    )
 }
 
 type DockedTooltipPanelProps = {
@@ -304,6 +399,13 @@ export default function TeamStandingsChart() {
         }
     })
 
+    const [chartMode, setChartMode] = useLocalStorageState<ChartMode>('nhlStats.chart.mode', 'range', {
+        deserialize: (raw) => {
+            const parsed = JSON.parse(raw)
+            return isChartMode(parsed) ? parsed : 'range'
+        },
+    })
+
     const [showDots, setShowDots] = useLocalStorageState<boolean>('nhlStats.chart.showDots', false)
     // the chart's logos use the dark-background crests on Aurora
     const darkTheme = useTheme().theme === 'aurora'
@@ -367,7 +469,7 @@ export default function TeamStandingsChart() {
     // mouse wheel over the (closed) line-type select steps through lineTypes, mirroring
     // SeasonSelect/EraSelect. Latest-value refs so the native listener can be bound once instead of
     // re-subscribed on every step (setLineType is React-stable, so it needs no ref).
-    // state (a callback ref) so the listener follows the select when the toolbar moves it into the "More" menu
+    // state (a callback ref) so the listener attaches each time the "More" menu opens and mounts the select
     const [lineTypeWrapper, setLineTypeWrapper] = React.useState<HTMLDivElement | null>(null)
     const lineTypeOpenRef = React.useRef(false)
     const lineTypeRef = React.useRef(lineType)
@@ -410,6 +512,11 @@ export default function TeamStandingsChart() {
         wrapper.addEventListener('wheel', handleWheel, {passive: false})
         return () => wrapper.removeEventListener('wheel', handleWheel)
     }, [lineTypeWrapper, setLineType])
+
+    // the line-type select's tooltip state (NHL-121), which drives its row's tooltip in the "More" menu (the only place
+    // it lives, NHL-124). The stat select inline keeps its own; in the menu it drives its row's, below.
+    const lineTypeTooltip = useSelectTooltip()
+    const statMenuTooltip = useSelectTooltip()
 
     // mouse wheel over the (closed) logo-size control steps it up/down, mirroring the line-type
     // combo's wheel support just above. Wheel down shrinks the logos (the common "scroll down =
@@ -606,11 +713,10 @@ export default function TeamStandingsChart() {
     // so each ref'd control is only ever mounted once.
     // ---------------------------------------------------------------------------------------------
 
-    const seasonControl = <SeasonSelect value={resolvedSeason} onChange={setSeason}/>
+    const seasonControl = <SeasonSelect value={resolvedSeason} onChange={setSeason} showLabel={false}/>
 
-    const renderDateRange = ({showLabel, wings, wingsCanOpen}: { showLabel: boolean, wings: boolean, wingsCanOpen: boolean }) => (
+    const renderDateRange = ({wings, wingsCanOpen}: { wings: boolean, wingsCanOpen: boolean }) => (
         <div className='flex flex-row items-center gap-2 shrink-0'>
-            {showLabel && <FieldLabel className='justify-start whitespace-nowrap'>Date Range:</FieldLabel>}
             <DatePickerWithNav id='date-picker-from' date={fromDate} setDate={handleFromDateSelect} tooltip='From' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
             <ArrowRightLeftIcon className='size-4 shrink-0 text-muted-foreground'/>
             <DatePickerWithNav id='date-picker-to' date={toDate} setDate={handleToDateSelect} tooltip='To' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
@@ -620,23 +726,30 @@ export default function TeamStandingsChart() {
     const teamControl = <TeamChooser season={resolvedSeason} selected={selectedTeams} onChange={setSelectedTeams}/>
     const statControl = <StatSelector value={statName} onChange={handleStatChange}/>
     // in the menu its row carries the tooltip instead (see MenuRowTooltip)
-    const statMenuControl = <StatSelector value={statName} onChange={handleStatChange} showTooltip={false}/>
+    const statMenuControl = <StatSelector value={statName} onChange={handleStatChange} externalTooltip={statMenuTooltip}/>
 
-    const renderLineTypeSelect = () => (
+    const modeControl = <ChartModeSwitch mode={chartMode} onChange={setChartMode}/>
+
+    // only ever in the "More" menu (NHL-124), whose row carries its tooltip (see MenuRowTooltip)
+    const lineTypeMenuControl = (
         <div ref={setLineTypeWrapper} className='flex'>
             <Select
                 value={lineType}
                 onValueChange={handleLineTypeChange}
                 onOpenChange={(open) => {
                     lineTypeOpenRef.current = open
+                    lineTypeTooltip.onSelectOpenChange(open)
                 }}
             >
-                <SelectTrigger
-                    style={lineTypeInputWidth !== undefined ? {width: `${lineTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}
-                >
-                    <SelectValue placeholder='Select a line type'/>
-                </SelectTrigger>
-                <SelectContent position='popper'>
+                <div className='flex'>
+                    <SelectTrigger
+                        id='line-type-select'
+                        style={lineTypeInputWidth !== undefined ? {width: `${lineTypeInputWidth + SELECT_CHEVRON_ALLOWANCE_PX}px`} : undefined}
+                    >
+                        <SelectValue placeholder='Select a line type'/>
+                    </SelectTrigger>
+                </div>
+                <SelectContent position='popper' onCloseAutoFocus={lineTypeTooltip.onCloseAutoFocus}>
                     {lineTypes.map((item) => (
                         <SelectItem key={item} value={item}>
                             {item}
@@ -647,26 +760,10 @@ export default function TeamStandingsChart() {
         </div>
     )
 
-    const lineTypeControl = (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <div className='flex shrink-0'>{renderLineTypeSelect()}</div>
-            </TooltipTrigger>
-            <TooltipContent side='top'>{MENU_ROW_TIPS.lineType}</TooltipContent>
-        </Tooltip>
-    )
-
-    // a plain Field, not wrapped in a FieldGroup: FieldGroup is a CSS size container
-    // (@container/field-group), so its width ignores its own contents - it measured ~0px, and
-    // "Show Dots" spilled out over whatever the toolbar put next to it (NHL-113)
-    const renderDotsSwitch = (withLabel = true) => (
+    // only ever in the "More" menu (NHL-124), whose row label names it
+    const dotsSwitch = (
         <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
-            <Switch id='show-dots-switch' name='show-dots-switch' checked={showDots} onCheckedChange={setShowDots}/>
-            {withLabel && (
-                <FieldLabel htmlFor='show-dots-switch' className='whitespace-nowrap'>
-                    Show Dots
-                </FieldLabel>
-            )}
+            <Switch id='show-dots-switch' name='show-dots-switch' aria-label='Show dots' checked={showDots} onCheckedChange={setShowDots}/>
         </Field>
     )
 
@@ -697,6 +794,7 @@ export default function TeamStandingsChart() {
 
     const menuRowLabel: Record<MenuRow, string> = {
         stat: 'Stat',
+        mode: 'Values',
         lineType: 'Line type',
         dots: 'Show dots',
         logoSize: 'Logo size',
@@ -705,11 +803,17 @@ export default function TeamStandingsChart() {
     const menuRowControl = (row: MenuRow): React.ReactNode => {
         switch (row) {
             case 'stat': return statMenuControl
-            case 'lineType': return renderLineTypeSelect()
-            case 'dots': return renderDotsSwitch(false)
+            case 'mode': return modeControl
+            case 'lineType': return lineTypeMenuControl
+            case 'dots': return dotsSwitch
             case 'logoSize': return logoSizeStepper
             case 'iconMode': return iconModeSegmented
         }
+    }
+    // the rows that hold a <Select>, and its tooltip state
+    const menuRowSelectTooltip: Partial<Record<MenuRow, SelectTooltip>> = {
+        stat: statMenuTooltip,
+        lineType: lineTypeTooltip,
     }
     // the popover content, so a row's tooltip can check there's room for it left of the menu
     const [moreMenu, setMoreMenu] = React.useState<HTMLDivElement | null>(null)
@@ -718,7 +822,7 @@ export default function TeamStandingsChart() {
     const renderMenuRows = (rows: MenuRow[]) => (
         <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 text-sm'>
             {rows.map((row) => (
-                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu}>
+                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu} selectTooltip={menuRowSelectTooltip[row]}>
                     <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
                         <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
                         <div className='flex justify-end'>{menuRowControl(row)}</div>
@@ -770,8 +874,7 @@ export default function TeamStandingsChart() {
     const inlineItem = (row: InlineRow): React.ReactNode => {
         switch (row) {
             case 'stat': return statControl
-            case 'lineType': return lineTypeControl
-            case 'dots': return renderDotsSwitch()
+            case 'mode': return modeControl
         }
     }
 
@@ -807,6 +910,20 @@ export default function TeamStandingsChart() {
         const teamLogoByAbbrev = new Map<string, string>()
         const teamColorByAbbrev = new Map<string, string>()
 
+        // NHL-124: in Range mode each point is the team's stat over the range so far (see
+        // statOverRange), measured from the team's standings on the range's first day, so every line
+        // starts at zero. That's the team's earliest day in the data, found by date rather than by
+        // position: the server sends one team's days after another's
+        const rangeStartByAbbrev = new Map<string, TeamStatEntry>()
+        if (chartMode === 'range') {
+            teamStats.forEach((teamStatEntry: TeamStatEntry) => {
+                const rangeStart = rangeStartByAbbrev.get(teamStatEntry.teamAbbrev)
+                if (rangeStart === undefined || teamStatEntry.date < rangeStart.date) {
+                    rangeStartByAbbrev.set(teamStatEntry.teamAbbrev, teamStatEntry)
+                }
+            })
+        }
+
         teamStats.forEach((teamStatEntry: TeamStatEntry) => {
             // get data entry for the given date
             let existingDate = chartData.find((entry) => entry['date'] == teamStatEntry.date)
@@ -815,8 +932,9 @@ export default function TeamStandingsChart() {
                 chartData.push(existingDate)
             }
 
-            // add an entry associating this team's abbreviation with this team's points
-            existingDate[teamStatEntry.teamAbbrev] = teamStatEntry[statName]
+            // add an entry associating this team's abbreviation with this team's value of the stat
+            const rangeStart = rangeStartByAbbrev.get(teamStatEntry.teamAbbrev)
+            existingDate[teamStatEntry.teamAbbrev] = rangeStart ? statOverRange(statName, rangeStart, teamStatEntry) : teamStatEntry[statName]
             teamNameByAbbrev.set(teamStatEntry.teamAbbrev, teamStatEntry.teamName)
             teamLogoByAbbrev.set(teamStatEntry.teamAbbrev, themedLogoFilename(teamStatEntry.logo, teamStatEntry.logoDark, darkTheme))
             const lineColor = (darkTheme && teamStatEntry.chartLineColorDark) || teamStatEntry.chartLineColor
@@ -936,9 +1054,9 @@ export default function TeamStandingsChart() {
                                     if (statName === 'goalDiff') {
                                         return [dataMin, dataMax]
                                     } else {
-                                        // no other stat can go negative, so the axis shouldn't dip below zero just
-                                        // to pad the bottom of the chart; the top tracks the data exactly, with
-                                        // no headroom padding above the current max
+                                        // no other stat can go negative (in Range mode either: see statOverRange),
+                                        // so the axis shouldn't dip below zero just to pad the bottom of the chart;
+                                        // the top tracks the data exactly, with no headroom padding above the current max
                                         const dataMinPadding = Math.max((dataMax - dataMin) * 0.1, 1)
                                         return [Math.max(0, Math.floor(dataMin - dataMinPadding)), dataMax]
                                     }
@@ -991,8 +1109,7 @@ export default function TeamStandingsChart() {
             <div data-toolbar-item='season' className='shrink-0'>{seasonControl}</div>
             <div data-toolbar-item={`dates:${toolbarLayout.dates}`} className='shrink-0'>
                 {renderDateRange({
-                    showLabel: toolbarLayout.dates === 'full-label' || toolbarLayout.dates === 'wings-label',
-                    wings: toolbarLayout.dates === 'wings' || toolbarLayout.dates === 'wings-label',
+                    wings: toolbarLayout.dates === 'wings',
                     wingsCanOpen: wingsFit,
                 })}
             </div>
