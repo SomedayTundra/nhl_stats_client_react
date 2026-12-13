@@ -159,9 +159,6 @@ export default function LeagueShapeQuiz() {
             setCompletedRound({
                 teamsSorted: roundTeamCount,
                 guesses: nextGuesses,
-                era: getSeasonEntry(season)?.name ?? season,
-                eraDetail: getSeasonEntry(season)?.description ?? '',
-                totalTeams: teams?.length ?? 0,
             })
         }
     }
@@ -190,7 +187,8 @@ export default function LeagueShapeQuiz() {
     return (
         <div className='h-full min-h-0 flex flex-col'>
             <div className='flex flex-row py-2 items-center'>
-                <div className='w-1/3 mx-4'>
+                {/* a container, so the toolbar's labels can shorten as it narrows */}
+                <div className='w-1/3 mx-4 @container'>
                     <QuizToolbar
                         showTeamNames={showTeamNames}
                         onShowTeamNamesChange={setShowTeamNames}
@@ -220,6 +218,8 @@ export default function LeagueShapeQuiz() {
                                     showTeamNames={showTeamNames}
                                     correctGuesses={correctGuesses}
                                     incorrectGuesses={incorrectGuesses}
+                                    eraName={getSeasonEntry(season)?.name ?? season}
+                                    eraDetail={getSeasonEntry(season)?.description ?? ''}
                                     results={completedRound}
                                 />
                             </div>

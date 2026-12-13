@@ -1,7 +1,6 @@
 import {TeamInfoCard} from '@/components/TeamInfoCard.tsx'
 import {useDroppable} from '@dnd-kit/core'
 import * as React from 'react'
-import {CornerLeftDown, CornerRightDown} from 'lucide-react'
 import type {Conference, TeamInfo} from '@/lib/teamGrouping.ts'
 import {divisionDroppableId} from '@/lib/quiz.ts'
 import type {SeasonId} from '@/lib/seasonId.ts'
@@ -67,8 +66,10 @@ export function LeagueBoard({teams, unplacedAbbrevs, showTeamNames, isPending, e
     return (
         <>
             <div className='league-ref-everything flex-1 flex flex-col'>
+                {/* the title is uppercased by CSS; the season of the round sits after it in lit digits */}
                 <h1 className='league-ref-header'>
-                    NATIONAL HOCKEY LEAGUE{goSeason ? ` (${goSeason.slice(0, 4)}-${goSeason.slice(4, 8)})` : ''}
+                    <span className='league-ref-title'>National Hockey League</span>
+                    {goSeason && <span className='league-ref-season'>{goSeason.slice(0, 4)}-{goSeason.slice(4, 8)}</span>}
                 </h1>
                 <div className='league-ref-all-conferences-container flex-1'>
                     {[...newConferences.entries()].map(([conferenceName, conference]) => (
@@ -76,11 +77,8 @@ export function LeagueBoard({teams, unplacedAbbrevs, showTeamNames, isPending, e
                             <h2 className='conference-name-row'>{conferenceName === 'NA' ? '' : `${conferenceName} Conference`}</h2>
                             {[...conference.divisions.entries()].map(([divisionName, division]) => (
                                 <DivisionDropZone key={divisionName} conferenceName={conferenceName} divisionName={divisionName}>
-                                    <h2 className='division-name-row flex flex-inline'>
-                                        <CornerLeftDown color='var(--navbar-bg)' className='size-4 shrink-0 mt-1 mr-1 text-muted-foreground'/>
-                                        {divisionName} Division
-                                        <CornerRightDown color='var(--navbar-bg)' className='size-4 shrink-0 mt-1 ml-1 text-muted-foreground'/>
-                                    </h2>
+                                    {/* the lane's tab, at its left end */}
+                                    <h2 className='division-name-row'>{divisionName}</h2>
                                     <div className='team-info-card-row'>
                                         {division.teams
                                             .filter((teamInfo) => !unplacedAbbrevs.has(teamInfo.teamAbbrev))

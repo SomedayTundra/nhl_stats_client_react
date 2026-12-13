@@ -96,26 +96,22 @@
     --navbar-bg: var(--st-accent-tint);
     --navbar-fg: var(--st-accent-soft-ink);
 
-    --league-board-bg-dark: var(--st-ink);
-    --league-board-bg-light: color-mix(in srgb, var(--st-ink) 75%, transparent);
-    --league-board-text-header: var(--navbar-bg);
-    --league-board-text-conference: #ffffff;
-    --league-board-text-division: var(--st-accent-tint);
-
-    /* the bucket now wears the navbar palette: navbar-bg fill, navbar-fg (dark blue) text.
-       -bg-light is the drag-over highlight, kept a shade lighter than the base fill. */
-    --unplaced-team-bucket-bg-dark: var(--navbar-bg);
-    --unplaced-team-bucket-bg-light: var(--st-accent-tint);
-    --unplaced-team-bucket-text-color: var(--navbar-fg);
-    /* the bucket's own fill; the same pale blue as the table headers, but its own variable so
-       the two can differ per theme */
-    --unplaced-team-bucket-bg: var(--table-header-bg);
-
-    /* the division drop areas, the team cards, and the white score pills in the bucket */
-    --league-board-drop-bg: #fff;
-    --league-board-drop-text: #333;
-    --team-card-bg: var(--st-line);
-    --quiz-pill-bg: #fff;
+    /* League Shape Quiz: the scoreboard panel (the bucket and the board's frame) and its edge and
+       text, the lit digits and rules, the division lanes and their tabs, and the pale "ice" of the
+       team cards, all mixed from the theme. Fonts are the brand's, loaded in index.html. */
+    --quiz-font-display: Sora, Manrope, system-ui, sans-serif;
+    --quiz-font-body: Manrope, system-ui, sans-serif;
+    --quiz-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --quiz-panel: var(--st-ink);
+    --quiz-panel-edge: color-mix(in oklab, var(--st-ink) 75%, var(--st-accent));
+    --quiz-panel-ink: var(--st-page);
+    --quiz-led-bg: color-mix(in oklab, var(--quiz-panel) 80%, black);
+    --quiz-led: var(--st-accent-tint);
+    --quiz-led-dim: color-mix(in oklab, var(--st-accent-tint) 60%, var(--quiz-panel));
+    --quiz-lane: var(--st-surface-solid);
+    --quiz-tab: color-mix(in oklab, var(--st-accent) 12%, var(--quiz-lane));
+    --quiz-ice: var(--st-surface-solid);
+    --quiz-ice-ink: var(--st-ink);
     /* the post-quiz Guesses table's checks and X's: green and red pulled a fifth of the way toward
        the theme's navy ink, so they sit with Glacier Forest's blues instead of shouting over them */
     --quiz-guess-correct: color-mix(in oklab, var(--color-green-600) 80%, var(--st-ink));
@@ -162,30 +158,22 @@
        lifts the date picker, selects and outline buttons off the near-black page */
     --input: #3B5169;
 
-    /* League Shape Quiz: a deep blue-black frame, light text, and the aurora's teal, violet and
-       green for the header, division names and drag highlights */
-    --league-board-bg-dark: #101A26;
-    --league-board-bg-light: rgba(91, 231, 169, 0.16);
-    --league-board-text-header: #4CCFE0;
-    --league-board-text-conference: #E7EEF4;
-    --league-board-text-division: #C4B2FF;
-    --league-board-drop-bg: #0C1118;
-    --league-board-drop-text: #E7EEF4;
-    --unplaced-team-bucket-bg: #101A26;
-    --unplaced-team-bucket-bg-light: rgba(76, 207, 224, 0.16);
-    --unplaced-team-bucket-text-color: #E7EEF4;
-    --quiz-pill-bg: rgba(76, 207, 224, 0.14);
+    /* League Shape Quiz: the page's darkest surface for the panel, the aurora green lit, and lanes a
+       step up from the panel so they stand off it */
+    --quiz-panel: var(--st-surface-solid);
+    --quiz-panel-edge: var(--st-line);
+    --quiz-panel-ink: var(--st-ink);
+    --quiz-led-bg: #05080C;
+    --quiz-led: var(--st-accent);
+    --quiz-led-dim: var(--st-muted);
+    --quiz-lane: var(--st-nav-hover);
+    /* the ice stays pale on Aurora: several crests are mostly black and would vanish on a dark card */
+    --quiz-ice: var(--st-ink);
+    --quiz-ice-ink: #0E2238;
     /* the Guesses table's checks and X's: the aurora's own green (st-accent), and a light red eased
        toward the aurora's violet so it reads as part of the same sky */
     --quiz-guess-correct: var(--st-accent);
     --quiz-guess-incorrect: color-mix(in oklab, var(--color-red-400) 80%, #A98BFF);
-    /* team cards stay pale: several crests are mostly black and would vanish on a dark card */
-    --team-card-bg: #C5D1DE;
-}
-
-/* the cards' text is set dark on their pale fill; they otherwise inherit the board's light text */
-[data-theme="aurora"] .team-info-card {
-    color: #0E2238;
 }
 
 #root {
@@ -240,115 +228,236 @@ p {
     padding: 0.1875rem 1rem;
 }
 
+/* ---- League Shape Quiz ------------------------------------------------------------------------
+   The "arena" look (NHL-127): the bucket is a scoreboard over a bench, the board a dark frame of
+   division lanes, each with a tab at its left end. Colors are the --quiz-* tones (see :root and the
+   Aurora block), fonts the brand's, loaded in index.html. Everything is sized in cqh/cqw: see
+   docs/layout-notes.md before changing the layout. */
+
 .league-ref-everything {
-    border: clamp(0.15rem, 1cqh, 0.5rem) solid var(--league-board-bg-dark);
-    /* dark fill so the pixels the rounded-corner clip carves out of the header read dark, not
-       white; the content area below paints itself white on top of this */
-    background: var(--league-board-bg-dark);
-    /* the bottom corners mirror the top: left rounded, right square (so the league-ref-header's
-       upper-right corner, which this overflow:hidden box clips, is square too) */
-    border-radius: 0.75rem 0.75rem 0.75rem 0.75rem;
+    border: 1px solid var(--quiz-panel-edge);
+    border-radius: 14px;
+    background: var(--quiz-panel);
+    box-shadow: var(--st-card-shadow);
+    color: var(--quiz-panel-ink);
+    font-family: var(--quiz-font-body), sans-serif;
     overflow: hidden;
-    font-weight: bold;
 }
 
+/* the title, then the season of the round in lit digits, over a lit rule */
 .league-ref-header {
-    color: var(--league-board-text-header);
-    background: var(--league-board-bg-dark);
-    padding: clamp(0.1rem, 1cqh, 0.4rem) 0 clamp(0.1rem, 1cqh, 0.4rem) clamp(0.4rem, 1.5cqh, 0.75rem);
     width: 100%;
-    font-size: clamp(0.75rem, 3cqh, 1rem);
-    border-bottom: 2px solid var(--league-board-text-header);
     display: flex;
     justify-content: start;
     align-items: center;
+    gap: 0.75rem;
+    padding: clamp(0.4rem, 1.5cqh, 0.7rem) 1rem;
+    border-bottom: 2px solid var(--quiz-led);
+    color: var(--quiz-panel-ink);
+    font-family: var(--quiz-font-display), sans-serif;
+    font-size: clamp(0.75rem, 2.6cqh, 0.95rem);
+    font-weight: 700;
+    letter-spacing: 0.14em;
+}
+
+.league-ref-title {
+    text-transform: uppercase;
+}
+
+.league-ref-season {
+    color: var(--quiz-led);
+    font-family: var(--quiz-font-mono), monospace;
+    font-size: 0.78em;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--quiz-led) 50%, transparent);
 }
 
 .league-ref-all-conferences-container {
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 2rem;
-    /* the division drop-target areas: white on Glacier Forest, near-black on Aurora */
-    background: var(--league-board-drop-bg);
-    color: var(--league-board-drop-text);
+    gap: clamp(0.4rem, 1.5cqh, 0.9rem);
+    padding: 0.3rem 0.5rem 0.6rem;
 }
 
 .league-ref-one-conference-container {
     width: 100%;
     display: flex;
     flex-direction: column;
-    color: var(--league-board-drop-text);
+    gap: 3px;
 }
 
 .conference-name-row {
     width: 100%;
-    background: var(--league-board-bg-dark);
-    color: var(--league-board-text-conference);
+    padding: 0.35rem 0.25rem 0.25rem;
+    color: var(--quiz-led-dim);
+    font-family: var(--quiz-font-body), sans-serif;
+    font-size: clamp(0.6rem, 1.8cqh, 0.75rem);
+    font-weight: 800;
+    letter-spacing: 0.16em;
     text-align: start;
-    padding: clamp(0.15rem, 1.2cqh, 0.6rem) 0 clamp(0.05rem, 0.5cqh, 0.25rem) clamp(0.25rem, 1cqh, 0.5rem);
-    font-size: clamp(0.7rem, 2.5cqh, 1rem);
+    text-transform: uppercase;
 }
 
+/* a division: one lane, its name in a tab at the left end and its placed teams in a row after it */
 .league-ref-one-division-container {
     width: 100%;
     display: flex;
-    flex-direction: column;
-    color: var(--league-board-drop-text);
+    flex-direction: row;
+    align-items: stretch;
+    border-radius: 8px;
+    background: var(--quiz-lane);
+    color: var(--st-ink);
+    overflow: hidden;
+    transition: background-color 0.15s, box-shadow 0.15s;
 }
 
 .league-ref-one-division-container-drag-over {
-    background: var(--league-board-bg-light);
+    background: color-mix(in srgb, var(--st-accent) 18%, var(--quiz-lane));
+    box-shadow: inset 0 0 0 2px var(--st-accent);
 }
 
+/* wide enough for METROPOLITAN on one line */
 .division-name-row {
-    background: var(--league-board-bg-dark);
-    border-right: clamp(0.15rem, 1cqh, 0.5rem) solid var(--league-board-bg-dark);
-    color: var(--league-board-text-division);
-    text-align: start;
-    width: 100%;
-    padding: clamp(0.1rem, 0.8cqh, 0.35rem) 0 clamp(0.1rem, 0.8cqh, 0.35rem) calc(clamp(0.4rem, 1.5cqh, 1rem) + 2rem);
-    font-size: clamp(0.65rem, 2cqh, 0.9rem);
-    /*border-radius: 0 0 0 50vh;*/
+    flex: 0 0 clamp(6rem, 16cqh, 9rem);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem;
+    border-right: 3px solid var(--st-accent);
+    background: var(--quiz-tab);
+    color: var(--st-accent-soft-ink);
+    font-family: var(--quiz-font-display), sans-serif;
+    font-size: clamp(0.55rem, 1.6cqh, 0.72rem);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.05em;
+    text-align: center;
+    text-transform: uppercase;
 }
 
 .unplaced-team-bucket-content {
-    font-weight: bold;
-    border: clamp(0.15rem, 1cqh, 0.5rem) solid var(--unplaced-team-bucket-bg);
-    background: var(--unplaced-team-bucket-bg);
-    border-radius: 0.75rem;
-    overflow: hidden;
     height: 100%;
+    border: 1px solid var(--quiz-panel-edge);
+    border-radius: 14px;
+    background: var(--quiz-panel);
+    box-shadow: var(--st-card-shadow);
+    color: var(--quiz-panel-ink);
+    font-family: var(--quiz-font-body), sans-serif;
+    overflow: hidden;
+}
 
-    h1 {
-        color: var(--unplaced-team-bucket-text-color);
+/* the scoreboard: the era, then Correct / Left / Wrong in lit digits, then the bench's label */
+.quiz-scoreboard-heading {
+    padding: clamp(0.5rem, 2cqh, 1rem) clamp(0.5rem, 3cqw, 1rem) 0;
+}
+
+.quiz-scoreboard-era {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    font-family: var(--quiz-font-mono), monospace;
+    font-size: clamp(0.6rem, 1.8cqh, 0.75rem);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--quiz-led-dim);
+}
+
+/* the era's flavor text, under its name; wraps rather than cut off, since it can run long */
+.quiz-scoreboard-era-detail {
+    margin-top: 0.2rem;
+    text-align: center;
+    font-size: clamp(0.7rem, 2.2cqh, 0.85rem);
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--quiz-panel-ink);
+}
+
+.quiz-scoreboard {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    gap: clamp(0.25rem, 1.5cqw, 0.6rem);
+    margin-top: 0.4rem;
+    padding: clamp(0.35rem, 1.5cqh, 0.7rem);
+    border: 1px solid var(--quiz-panel-edge);
+    border-radius: 10px;
+    background: var(--quiz-led-bg);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.quiz-scoreboard-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+}
+
+.quiz-scoreboard-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    font-size: clamp(0.55rem, 1.7cqh, 0.72rem);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--quiz-led-dim);
+}
+
+.quiz-scoreboard-dot {
+    width: 0.55em;
+    height: 0.55em;
+    border-radius: 50%;
+}
+
+.quiz-scoreboard-dot-correct {
+    background: var(--quiz-guess-correct);
+}
+
+.quiz-scoreboard-dot-incorrect {
+    background: var(--quiz-guess-incorrect);
+}
+
+.quiz-scoreboard-digits {
+    font-family: var(--quiz-font-mono), monospace;
+    font-size: clamp(1.4rem, 6.5cqh, 2.8rem);
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--quiz-led);
+    text-shadow: 0 0 12px color-mix(in srgb, var(--quiz-led) 55%, transparent);
+}
+
+/* Left, in the middle, is the big one */
+.quiz-scoreboard-cell-main .quiz-scoreboard-digits {
+    font-size: clamp(1.8rem, 8.5cqh, 3.6rem);
+}
+
+.quiz-bench-label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: clamp(0.5rem, 2cqh, 0.9rem);
+    font-family: var(--quiz-font-display), sans-serif;
+    font-size: clamp(0.65rem, 2cqh, 0.85rem);
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--quiz-panel-ink);
+
+    &::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--quiz-panel-edge);
     }
 }
 
-/* header + scoreboard share one dark band */
-.unplaced-team-bucket-heading {
-    width: 100%;
-    background: var(--unplaced-team-bucket-bg);
-    color: var(--unplaced-team-bucket-text-color);
-}
-
-.unplaced-team-bucket-header {
-    color: var(--unplaced-team-bucket-text-color);
-    padding: clamp(0.1rem, 1cqh, 0.4rem) 0;
-    width: 100%;
-    font-size: clamp(0.75rem, 3cqh, 1rem);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-}
-
-.unplaced-team-bucket-scoreboard {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 0 0 clamp(0.15rem, 1.2cqh, 0.5rem);
-    font-size: clamp(0.7rem, 2.6cqh, 0.95rem);
-    font-weight: normal;
+/* the bench is gone once the round's results take its place */
+.unplaced-team-bucket-content:has(.quiz-results) .quiz-bench-label {
+    display: none;
 }
 
 .unplaced-team-bucket-drop-zone {
@@ -361,16 +470,37 @@ p {
     justify-content: center;
     gap: clamp(0.25rem, 1cqh, 0.75rem);
     padding: clamp(0.25rem, 1cqh, 0.75rem);
+    border-radius: 12px;
     overflow-y: auto;
 }
 
 .unplaced-team-bucket-drop-zone-drag-over {
-    background: var(--unplaced-team-bucket-bg-light);
+    background: color-mix(in srgb, var(--st-accent) 14%, transparent);
+    outline: 2px dashed var(--quiz-led);
+    outline-offset: -6px;
 }
 
-/* end-of-round results, shown below the header/scoreboard band in place of the drop zone.
-   cqh/cqw-based so it scales to the (1/3-width) bucket panel instead of overflowing like fixed
-   sizes would */
+/* before the first round, the bench says what to do instead of sitting blank */
+.unplaced-team-bucket-drop-zone:has(> .unplaced-team-bucket-empty) {
+    align-content: center;
+}
+
+.unplaced-team-bucket-empty {
+    width: 100%;
+    padding: 1rem;
+    text-align: center;
+    font-size: clamp(0.75rem, 2.4cqh, 0.95rem);
+    font-weight: 500;
+    color: var(--quiz-led-dim);
+
+    strong {
+        color: var(--quiz-led);
+    }
+}
+
+/* end-of-round results, shown below the scoreboard in place of the bench. cqh/cqw-based so it
+   scales to the (1/3-width) bucket panel. The panel never scrolls: everything above the Guesses
+   table keeps its size, and the table's box shrinks to what's left and scrolls inside */
 .quiz-results {
     flex: 1 1 0;
     min-height: 0;
@@ -382,43 +512,80 @@ p {
     gap: clamp(0.5rem, 3cqh, 1.5rem);
     padding: clamp(0.75rem, 5cqw, 2rem);
     text-align: center;
-    color: var(--unplaced-team-bucket-text-color);
-    overflow-y: auto;
+    color: var(--quiz-panel-ink);
+    overflow: hidden;
 }
 
 .quiz-results-title {
-    font-size: clamp(1.25rem, 9cqh, 3.5rem);
+    font-family: var(--quiz-font-display), sans-serif;
+    font-size: clamp(1.1rem, 6cqh, 2.4rem);
     font-weight: bold;
     line-height: 1.1;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
 .quiz-results-line {
     font-size: clamp(0.75rem, 3.5cqh, 1.25rem);
-    font-weight: bold;
+    font-weight: 500;
 }
 
-/* the round's settings, left-justified and set off from the score lines by extra top margin
-   (on top of the flex `gap`) */
-.quiz-results-details {
+/* the score, read off a scoreboard panel: a small label over the big lit percentage */
+.quiz-results-score-line {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0.4rem 1.25rem;
+    border: 1px solid var(--quiz-panel-edge);
+    border-radius: 10px;
+    background: var(--quiz-led-bg);
+    color: var(--quiz-led-dim);
+    font-size: clamp(0.6rem, 1.8cqh, 0.72rem);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.quiz-results-score {
+    font-family: var(--quiz-font-mono), monospace;
+    font-size: clamp(1.8rem, 9cqh, 3.6rem);
+    font-weight: 500;
+    line-height: 1.05;
+    letter-spacing: 0.02em;
+    color: var(--quiz-led);
+    text-shadow: 0 0 14px color-mix(in srgb, var(--quiz-led) 55%, transparent);
+}
+
+/* the post-quiz Guesses table (QuizGuessesTable.tsx): one row per drop on a division, on the pale
+   ice of the team cards (so it takes the light crests), sized in cqh like the rest of .quiz-results.
+   Its heading, then the box it scrolls in: only as tall as the table, until the panel runs out of
+   room, when it shrinks (min-height: 0) and scrolls with the header row pinned */
+.quiz-guesses-block {
+    flex: 0 1 auto;
+    min-height: 0;
     align-self: stretch;
-    margin-top: clamp(0.75rem, 4cqh, 2rem);
-    font-weight: normal;
-    text-align: left;
+    display: flex;
+    flex-direction: column;
+    margin-top: clamp(0.25rem, 1.5cqh, 0.75rem);
     font-size: clamp(0.7rem, 3cqh, 1.1rem);
-    line-height: 1.7;
 }
 
-/* the post-quiz Guesses table (QuizGuessesTable.tsx): one row per drop on a division, on the same
-   pill fill as the score line, sized in cqh like the rest of .quiz-results */
+.quiz-guesses-scroller {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: 10px;
+    background: var(--quiz-ice);
+}
+
 .quiz-guesses {
-    align-self: stretch;
+    /* the table is pale in both themes, so its checks and X's take the darker pair (Glacier Forest's,
+       eased toward the ice's ink) rather than Aurora's bright one */
+    --quiz-guess-correct: color-mix(in oklab, var(--color-green-600) 80%, var(--quiz-ice-ink));
+    --quiz-guess-incorrect: color-mix(in oklab, var(--color-red-600) 80%, var(--quiz-ice-ink));
+    width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    border-radius: 0.375rem;
-    overflow: hidden;
-    background: var(--quiz-pill-bg);
-    font-size: clamp(0.7rem, 3cqh, 1.1rem);
-    font-weight: normal;
+    color: var(--quiz-ice-ink);
     line-height: 1.3;
 
     th, td {
@@ -427,28 +594,42 @@ p {
         vertical-align: middle;
     }
 
+    /* pinned to the top of the scroll box, on the ice so the rows pass behind it */
     th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--quiz-ice);
+        border-bottom: 1px solid color-mix(in oklab, var(--quiz-ice) 70%, var(--quiz-ice-ink));
+        font-size: 0.75em;
         font-weight: bold;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
         white-space: nowrap;
-        border-bottom: 1px solid color-mix(in srgb, var(--unplaced-team-bucket-text-color) 40%, transparent);
     }
 
     tbody tr + tr td {
-        border-top: 1px solid color-mix(in srgb, var(--unplaced-team-bucket-text-color) 15%, transparent);
+        border-top: 1px solid color-mix(in oklab, var(--quiz-ice) 85%, var(--quiz-ice-ink));
     }
 }
 
 .quiz-guesses-caption {
-    caption-side: top;
-    text-align: left;
-    font-weight: bold;
+    margin: 0;
     padding-bottom: clamp(0.15rem, 1cqh, 0.4rem);
-    color: var(--unplaced-team-bucket-text-color);
+    text-align: left;
+    color: var(--quiz-panel-ink);
+    font-family: var(--quiz-font-display), sans-serif;
+    font-size: 0.8em;
+    font-weight: bold;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
 }
 
 /* the header's sort control: a plain-text button, so keyboard users can sort too */
 .quiz-guesses-sort {
     font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
     color: inherit;
     background: none;
     border: 0;
@@ -484,30 +665,38 @@ p {
     color: var(--quiz-guess-incorrect);
 }
 
+/* a division lane's placed teams */
 .team-info-card-row {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
-    padding: clamp(0.05rem, 0.5cqh, 0.4rem) 0;
-    /* keeps the row's height constant whether it holds 32 cards or 0, so a division emptied into
+    align-items: center;
+    gap: clamp(0.2rem, 0.6cqh, 0.4rem);
+    padding: clamp(0.2rem, 0.8cqh, 0.45rem) 0.5rem;
+    /* keeps the lane's height constant whether it holds 32 cards or 0, so a division emptied into
        the bucket doesn't collapse and shift everything below it - matches a populated row's height:
        the card's own height (aspect-ratio:1 off its cqh-based width) plus this row's own padding */
-    min-height: calc(clamp(2.625rem, 11cqh, 6.75rem) + 2 * clamp(0.05rem, 0.5cqh, 0.4rem));
+    min-height: calc(clamp(2.625rem, 11cqh, 6.75rem) + 2 * clamp(0.2rem, 0.8cqh, 0.45rem));
 }
 
 /* sized off cqh (not cqw) so the card comes out the same absolute size in both panels: their cqh
    resolves against the one size container wrapping both, but the bucket is also its own
-   inline-size container (for .quiz-results' cqw), so a cqw-based size would differ between them */
+   inline-size container (for .quiz-results' cqw), so a cqw-based size would differ between them.
+   Pale "ice" in both themes, with the light crests: several crests are mostly black. */
 .team-info-card {
-    background: var(--team-card-bg);
-    font-size: clamp(0.42rem, 1.15cqh, 0.68rem);
-    font-style: normal;
     width: clamp(2.625rem, 11cqh, 6.75rem);
     aspect-ratio: 1;
-    border-radius: 0.75rem;
-    overflow: hidden;
     box-sizing: border-box;
+    border: 1px solid color-mix(in oklab, var(--quiz-ice) 80%, var(--st-ink));
+    border-radius: 10px;
+    background: var(--quiz-ice);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+    color: var(--quiz-ice-ink);
+    font-size: clamp(0.42rem, 1.15cqh, 0.68rem);
+    font-style: normal;
+    overflow: hidden;
 }
 
 .team-logo-and-name {
@@ -536,6 +725,7 @@ p {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    font-weight: 600;
     line-height: 1.15;
 }
 
@@ -544,6 +734,7 @@ p {
 .team-info-card-drag-overlay {
     width: 4.5rem;
     aspect-ratio: 1;
+    font-family: var(--quiz-font-body), sans-serif;
     font-size: 0.62rem;
     box-shadow: var(--shadow);
     cursor: grabbing;
@@ -563,7 +754,7 @@ p {
     /* the connectors want a mid blue, between the tints and the solid accent */
     --bracket-rule: color-mix(in srgb, var(--st-accent) 40%, var(--st-surface-solid));
     --bracket-hairline: var(--st-line);
-    --bracket-ink: var(--league-board-bg-dark);
+    --bracket-ink: var(--st-ink);
     --bracket-frost: var(--st-accent-soft);
     --bracket-silver: #ccd5e4;
     --bracket-dim: var(--st-muted);
