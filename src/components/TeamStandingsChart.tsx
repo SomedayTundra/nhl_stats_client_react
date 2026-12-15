@@ -8,7 +8,8 @@ import {Card, CardContent} from './ui/card'
 import {type ChartConfig, ChartContainer, ChartTooltip} from './ui/chart'
 
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './ui/select'
-import {ArrowRightLeftIcon, EllipsisIcon} from 'lucide-react'
+import {ArrowRightLeftIcon, EllipsisIcon, LockIcon} from 'lucide-react'
+import {addDays, differenceInCalendarDays, subDays} from 'date-fns'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import DatePickerWithNav from '@/components/DatePickerWithNav.tsx'
 import {SeasonSelect} from '@/components/SeasonSelect.tsx'
@@ -25,7 +26,7 @@ import {useSeasonInfo} from '@/hooks/useSeasonInfo.ts'
 import {useTeamStats} from '@/hooks/useTeamStats.ts'
 import {getTeamLogoUrl, themedLogoFilename} from '@/lib/teamLogo.ts'
 import {useTheme} from '@somedaytundra/theme'
-import {type DateRange, rangeAfterFromMove, rangeAfterToMove} from '@/lib/dateRange.ts'
+import {type DateRange, fittedLockedDays, lockedRangeFrom, lockedRangeTo, rangeAfterFromMove, rangeAfterToMove} from '@/lib/dateRange.ts'
 import {useNavigate} from '@tanstack/react-router'
 import {STAT_SELECTOR_TIP, StatSelector} from '@/components/StatSelector.tsx'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
@@ -168,7 +169,7 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
 
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
 const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
-    season: 145, 'dates:full': 635, 'dates:wings': 311,
+    season: 145, 'dates:full': 643, 'dates:wings': 319,
     teams: 155, stat: 160, mode: 175, more: 41,
 }
 // slack so a rounding pixel or two never tips the last item into overlapping the edge
@@ -425,6 +426,14 @@ export default function TeamStandingsChart() {
         serialize: serializeDate,
         deserialize: deserializeDate,
     })
+    // the locked time window's width in days, or null while it's unlocked. Kept as its own number
+    // (not re-read from from/to) so a window squeezed by a short season grows back once there's room
+    const [lockedDays, setLockedDays] = useLocalStorageState<number | null>('nhlStats.chart.dateRange.lockedDays', null, {
+        deserialize: (raw) => {
+            const parsed = JSON.parse(raw)
+            return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+        },
+    })
 
     // double-click jumps us the the clicked-upon date in the Table
     const [, setTableDate] = useLocalStorageState<Date>('nhlStats.table.date', new Date(), {
@@ -572,6 +581,9 @@ export default function TeamStandingsChart() {
             fromKey >= selectedSeason.startDate && fromKey <= selectedSeason.endDate &&
             toKey >= selectedSeason.startDate && toKey <= selectedSeason.endDate &&
             fromKey < toKey
+        // a new season unlocks the time window, so it opens on the whole season rather than a
+        // window carried over from the last one
+        setLockedDays(null)
         if (!rangeFitsSeason) {
             setFromDate(parseApiDateString(selectedSeason.startDate))
             setToDate(maxDate ?? parseApiDateString(selectedSeason.endDate))
@@ -687,13 +699,36 @@ export default function TeamStandingsChart() {
         setToDate(to)
     }
 
+    // while the time window is locked, moving either end moves both, keeping the window's width; one
+    // that would run off either end of the season bounces back against it (see src/lib/dateRange.ts).
+    // Both dates change in the same update, so the chart refetches once, for the moved window
     const handleFromDateSelect = (selected: Date | undefined) => {
-        applyDateRange(rangeAfterFromMove(selected ?? new Date(), toDate, minDate, maxDate))
+        const newFrom = selected ?? new Date()
+        applyDateRange(lockedDays === null
+            ? rangeAfterFromMove(newFrom, toDate, minDate, maxDate)
+            : lockedRangeFrom(newFrom, lockedDays, minDate, maxDate))
     }
 
     const handleToDateSelect = (selected: Date | undefined) => {
-        applyDateRange(rangeAfterToMove(selected ?? new Date(), fromDate, minDate, maxDate))
+        const newTo = selected ?? new Date()
+        applyDateRange(lockedDays === null
+            ? rangeAfterToMove(newTo, fromDate, minDate, maxDate)
+            : lockedRangeTo(newTo, lockedDays, minDate, maxDate))
     }
+
+    // the window's width, the same count the lock keeps: To minus From
+    const timeWindowDays = differenceInCalendarDays(toDate, fromDate)
+
+    const handleToggleTimeWindowLock = () => {
+        setLockedDays(lockedDays === null ? timeWindowDays : null)
+    }
+
+    // while locked, "from" can step no later than the season's last day less the window's width, and
+    // "to" no earlier than its first day plus it, so a step button that couldn't move the window is
+    // greyed out (and its wing stays folded) rather than doing nothing
+    const fittedDays = lockedDays === null ? null : fittedLockedDays(lockedDays, minDate, maxDate)
+    const fromNavMaxDate = fittedDays !== null && maxDate ? subDays(maxDate, fittedDays) : maxDate
+    const toNavMinDate = fittedDays !== null && minDate ? addDays(minDate, fittedDays) : minDate
 
     const handleLineTypeChange = (value: string) => {
         if (isLineType(value)) {
@@ -717,9 +752,26 @@ export default function TeamStandingsChart() {
 
     const renderDateRange = ({wings, wingsCanOpen}: { wings: boolean, wingsCanOpen: boolean }) => (
         <div className='flex flex-row items-center gap-2 shrink-0'>
-            <DatePickerWithNav id='date-picker-from' date={fromDate} setDate={handleFromDateSelect} tooltip='From' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
-            <ArrowRightLeftIcon className='size-4 shrink-0 text-muted-foreground'/>
-            <DatePickerWithNav id='date-picker-to' date={toDate} setDate={handleToDateSelect} tooltip='To' minDate={minDate} maxDate={maxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
+            <DatePickerWithNav id='date-picker-from' date={fromDate} setDate={handleFromDateSelect} tooltip='From' minDate={minDate} maxDate={maxDate} navMaxDate={fromNavMaxDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        variant='ghost'
+                        size='icon-xs'
+                        className={cn('shrink-0', lockedDays === null ? 'text-muted-foreground' : 'text-foreground')}
+                        onClick={handleToggleTimeWindowLock}
+                        aria-pressed={lockedDays !== null}
+                        aria-label={lockedDays === null ? 'Lock time window' : 'Unlock time window'}
+                    >
+                        {lockedDays === null ? <ArrowRightLeftIcon className='size-4'/> : <LockIcon className='size-4'/>}
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent side='top' className='text-center'>
+                    <div>Click to lock/unlock time window</div>
+                    <div>(currently: {timeWindowDays} {timeWindowDays === 1 ? 'day' : 'days'})</div>
+                </TooltipContent>
+            </Tooltip>
+            <DatePickerWithNav id='date-picker-to' date={toDate} setDate={handleToDateSelect} tooltip='To' minDate={minDate} maxDate={maxDate} navMinDate={toNavMinDate} wings={wings} wingsCanOpen={wingsCanOpen}/>
         </div>
     )
 
@@ -985,6 +1037,59 @@ export default function TeamStandingsChart() {
             return centered + direction * position * logoStackSpacing
         }
 
+        // while the mouse isn't over the chart, it rests on the latest day: each line's logo sits on its
+        // right end and the sidebar lists that day's values. A team's right end is its last day with a
+        // value (normally the chart's last day, the same for every team)
+        const atRest = hoveredPayload === null
+        const lastIndexByAbbrev = new Map<string, number>()
+        chartData.forEach((row, rowIndex) => {
+            visibleTeamAbbrevs.forEach((abbrev) => {
+                if (typeof row[abbrev] === 'number') lastIndexByAbbrev.set(abbrev, rowIndex)
+            })
+        })
+        const latestPayload: ChartTooltipPayloadItem[] = visibleTeamAbbrevs
+            .filter((abbrev) => lastIndexByAbbrev.has(abbrev))
+            .map((abbrev) => ({
+                dataKey: abbrev,
+                name: abbrev,
+                value: chartData[lastIndexByAbbrev.get(abbrev)!][abbrev],
+                color: colorForTeam(abbrev),
+            }))
+        const latestLabel = chartData.length > 0 ? String(chartData[chartData.length - 1]['date']) : undefined
+
+        // the logo drawn at a point: portaled into the shared top-most overlay layer (see
+        // logoOverlayNode) rather than rendered inline, so it always paints on top of every line
+        function renderLogo(abbrev: string, key: string | undefined, index: number, cx: number, cy: number): React.ReactElement | null {
+            const logoFilename = teamLogoByAbbrev.get(abbrev)
+            if (!logoFilename) return null
+            const logo = (
+                <image
+                    key={key}
+                    href={getTeamLogoUrl(logoFilename, '2x')}
+                    x={logoStackX(index, abbrev, cx)}
+                    y={cy - logoSize / 2}
+                    width={logoSize}
+                    height={logoSize}
+                />
+            )
+            return logoOverlayNode ? createPortal(logo, logoOverlayNode, key) : <g key={key}>{logo}</g>
+        }
+
+        // each line's ordinary points: the plain small circle when "Show Dots" is on (what Recharts
+        // draws for dot={true}), and at rest the team's logo on the line's right end. Recharts doesn't
+        // draw these until a line's draw-in animation finishes, so the resting logos arrive with it
+        function renderLineDot(abbrev: string) {
+            // null draws nothing at that point; Recharts' type wants an element, but it just
+            // renders whatever comes back as a child
+            return ((props: unknown) => {
+                const {key, cx, cy, index, ...dotProps} = props as { key?: string, cx?: number, cy?: number, index?: number }
+                if (atRest && index !== undefined && index === lastIndexByAbbrev.get(abbrev)) {
+                    return renderLogo(abbrev, key, index, cx ?? 0, cy ?? 0)
+                }
+                return showDots ? <Dot key={key} cx={cx} cy={cy} {...dotProps} className='recharts-line-dot'/> : null
+            }) as (props: unknown) => React.ReactElement<SVGElement>
+        }
+
         // shown only for the point the user is currently hovering over (Recharts' "active dot");
         // every other point still uses the plain small circle, gated by the "Show Dots" checkbox.
         // the logo itself is portaled into the shared top-most overlay layer (see logoOverlayNode)
@@ -995,20 +1100,9 @@ export default function TeamStandingsChart() {
             // DotProps type doesn't even declare the index/value fields it actually passes at runtime
             return (props: unknown) => {
                 const {key, cx, cy, index, value} = props as { key?: string, cx?: number, cy?: number, index?: number, value?: number }
-                const logoFilename = teamLogoByAbbrev.get(abbrev)
-
-                if (typeof value === 'number' && typeof index === 'number' && logoFilename) {
-                    const logo = (
-                        <image
-                            key={key}
-                            href={getTeamLogoUrl(logoFilename, '2x')}
-                            x={logoStackX(index, abbrev, cx ?? 0)}
-                            y={(cy ?? 0) - logoSize / 2}
-                            width={logoSize}
-                            height={logoSize}
-                        />
-                    )
-                    return logoOverlayNode ? createPortal(logo, logoOverlayNode, key) : <g key={key}>{logo}</g>
+                const logo = typeof value === 'number' && typeof index === 'number' ? renderLogo(abbrev, key, index, cx ?? 0, cy ?? 0) : null
+                if (logo) {
+                    return logo
                 }
 
                 return <Dot key={key} cx={cx} cy={cy} r={4} fill={colorForTeam(abbrev)} stroke={colorForTeam(abbrev)}/>
@@ -1071,7 +1165,7 @@ export default function TeamStandingsChart() {
                                     type={lineType}
                                     stroke={colorForTeam(abbrev)}
                                     strokeWidth={2}
-                                    dot={showDots}
+                                    dot={atRest || showDots ? renderLineDot(abbrev) : false}
                                     activeDot={renderActiveDot(abbrev)}
                                 />
                             ))}
@@ -1086,8 +1180,8 @@ export default function TeamStandingsChart() {
                     </ChartContainer>
                 </div>
                 <DockedTooltipPanel
-                    payload={hoveredPayload}
-                    label={hoveredLabel}
+                    payload={hoveredPayload ?? latestPayload}
+                    label={hoveredPayload === null ? latestLabel : hoveredLabel}
                     scrollContainerRef={sidebarScrollRef}
                     teamLogoByAbbrev={teamLogoByAbbrev}
                     sidebarIconMode={sidebarIconMode}

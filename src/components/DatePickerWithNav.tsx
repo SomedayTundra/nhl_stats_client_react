@@ -49,9 +49,14 @@ type DatePickerWithNavProps = {
     setDate: (date:Date) => void
     tooltip: string
     // when set, days outside [minDate, maxDate] are disabled in the calendar and the -/+ nav
-    // buttons clamp to (and disable at) these bounds
+    // buttons clamp to (and disable at) these bounds, unless navMinDate/navMaxDate are tighter
     minDate?: Date
     maxDate?: Date
+    // the bounds the nav buttons step within (and disable at), when tighter than minDate/maxDate. The
+    // chart's locked time window uses them: its "from" can't step past the season's last day less the
+    // window's width, while the calendar still offers every day and the page bounces the pick back
+    navMinDate?: Date
+    navMaxDate?: Date
     // NHL-113: the nav buttons fold away under the date and slide out, as tall as the date, on hover
     wings?: boolean
     // with wings, false keeps them folded away for good (the page found no room for them to open).
@@ -59,7 +64,7 @@ type DatePickerWithNavProps = {
     wingsCanOpen?: boolean
 }
 
-export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, maxDate, wings = false, wingsCanOpen = true}: DatePickerWithNavProps) {
+export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, maxDate, navMinDate = minDate, navMaxDate = maxDate, wings = false, wingsCanOpen = true}: DatePickerWithNavProps) {
     const dateFormat = "MM-dd-yyyy";
 
     const [open, setOpen] = useState(false);
@@ -67,16 +72,16 @@ export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, 
     // compare at day granularity via yyyy-MM-dd strings, so a Date's time-of-day / timezone can't
     // push an in-bounds day out (or vice versa)
     const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
-    const minKey = minDate ? dayKey(minDate) : undefined;
-    const maxKey = maxDate ? dayKey(maxDate) : undefined;
+    const minKey = navMinDate ? dayKey(navMinDate) : undefined;
+    const maxKey = navMaxDate ? dayKey(navMaxDate) : undefined;
     const currentKey = dayKey(date);
 
     const atOrBeforeMin = minKey !== undefined && currentKey <= minKey;
     const atOrAfterMax = maxKey !== undefined && currentKey >= maxKey;
 
     const clampToBounds = (d: Date): Date => {
-        if (minDate && dayKey(d) < dayKey(minDate)) return minDate;
-        if (maxDate && dayKey(d) > dayKey(maxDate)) return maxDate;
+        if (navMinDate && dayKey(d) < dayKey(navMinDate)) return navMinDate;
+        if (navMaxDate && dayKey(d) > dayKey(navMaxDate)) return navMaxDate;
         return d;
     };
 
@@ -91,7 +96,7 @@ export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, 
     };
 
     function goToFirstDay() {
-        if (minDate) setDate(minDate)
+        if (navMinDate) setDate(navMinDate)
     }
 
     function goToPreviousWeek() {
@@ -111,19 +116,19 @@ export default function DatePickerWithNav({id, date, setDate, tooltip, minDate, 
     }
 
     function goToLastDay() {
-        if (maxDate) setDate(maxDate)
+        if (navMaxDate) setDate(navMaxDate)
     }
 
     type NavButton = { label: string, tooltip: string, icon: React.ReactNode, onClick: () => void, disabled: boolean }
     const before: NavButton[] = [
-        {label: "First day", tooltip: "First day", icon: <ChevronFirstIcon/>, onClick: goToFirstDay, disabled: !minDate || atOrBeforeMin},
+        {label: "First day", tooltip: "First day", icon: <ChevronFirstIcon/>, onClick: goToFirstDay, disabled: !navMinDate || atOrBeforeMin},
         {label: "Previous week", tooltip: "-1 week", icon: <ChevronsLeftIcon/>, onClick: goToPreviousWeek, disabled: atOrBeforeMin},
         {label: "Previous day", tooltip: "-1 day", icon: <ChevronLeftIcon/>, onClick: goToPreviousDay, disabled: atOrBeforeMin},
     ]
     const after: NavButton[] = [
         {label: "Next day", tooltip: "+1 day", icon: <ChevronRightIcon/>, onClick: goToNextDay, disabled: atOrAfterMax},
         {label: "Next week", tooltip: "+1 week", icon: <ChevronsRightIcon/>, onClick: goToNextWeek, disabled: atOrAfterMax},
-        {label: "Last day", tooltip: "Last day", icon: <ChevronLastIcon/>, onClick: goToLastDay, disabled: !maxDate || atOrAfterMax},
+        {label: "Last day", tooltip: "Last day", icon: <ChevronLastIcon/>, onClick: goToLastDay, disabled: !navMaxDate || atOrAfterMax},
     ]
 
     // the outermost button of each side takes the outer corner radius; every button between is square
