@@ -3,14 +3,18 @@ import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
+// disableHoverableContent (NHL-125): only the trigger keeps a tooltip up. Radix's default lets the pointer cross onto
+// the tooltip (and a grace area between the two) without closing it; with this, leaving the trigger closes it at once.
 function TooltipProvider({
   delayDuration = 0,
+  disableHoverableContent = true,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
     <TooltipPrimitive.Provider
       data-slot="tooltip-provider"
       delayDuration={delayDuration}
+      disableHoverableContent={disableHoverableContent}
       {...props}
     />
   )
