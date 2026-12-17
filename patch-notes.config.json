@@ -1,0 +1,9 @@
+{
+    "product": "NHL Stats, a web app for browsing NHL standings tables, standings charts, playoff brackets, and a \"league shape\" quiz",
+    "labels": "src/lib/patchNoteLabels.json",
+    "ticketExample": "NHL-55",
+    "repos": [
+        {"name": "Client (web app)", "idPrefix": "C", "cursor": "clientToSha"},
+        {"name": "Server (API and data)", "idPrefix": "S", "cursor": "serverToSha", "path": "../nhl_stats_server_fastapi", "pathEnv": "SERVER_DIR", "label": "SERVER"}
+    ]
+}

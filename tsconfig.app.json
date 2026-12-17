@@ -22,6 +22,11 @@
       "@somedaytundra/theme/clerk": [
         "../somedaytundra_theme/dist/clerk.d.ts",
         "./node_modules/@somedaytundra/theme/dist/clerk.d.ts"
+      ],
+      // likewise the shared patch notes page
+      "@somedaytundra/patch-notes": [
+        "../somedaytundra_patch_notes/dist/index.d.ts",
+        "./node_modules/@somedaytundra/patch-notes/dist/index.d.ts"
       ]
     },
 

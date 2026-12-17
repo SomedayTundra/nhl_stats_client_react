@@ -15,6 +15,14 @@ const LOCAL_THEME_ALIASES: Alias[] = [
   { find: /^@somedaytundra\/theme\/theme\.css$/, replacement: `${LOCAL_THEME}/css/theme.css` }
 ]
 
+// The same for the shared patch notes page, from a sibling checkout of @somedaytundra/patch-notes
+// (`ST_PATCH_NOTES_SOURCE=github npm run dev` uses the release). Keep these in step with its `exports`.
+const LOCAL_PATCH_NOTES = path.resolve(__dirname, '../somedaytundra_patch_notes')
+const LOCAL_PATCH_NOTES_ALIASES: Alias[] = [
+  { find: /^@somedaytundra\/patch-notes$/, replacement: `${LOCAL_PATCH_NOTES}/dist/index.js` },
+  { find: /^@somedaytundra\/patch-notes\/patch-notes\.css$/, replacement: `${LOCAL_PATCH_NOTES}/css/patch-notes.css` }
+]
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const useLocalTheme =
@@ -22,6 +30,11 @@ export default defineConfig(({ command, mode }) => {
     process.env.ST_THEME_SOURCE !== 'github' &&
     fs.existsSync(path.join(LOCAL_THEME, 'dist/index.js'))
   if (useLocalTheme) console.log(`  using the local theme at ${LOCAL_THEME}`)
+  const useLocalPatchNotes =
+    command === 'serve' &&
+    process.env.ST_PATCH_NOTES_SOURCE !== 'github' &&
+    fs.existsSync(path.join(LOCAL_PATCH_NOTES, 'dist/index.js'))
+  if (useLocalPatchNotes) console.log(`  using the local patch notes at ${LOCAL_PATCH_NOTES}`)
 
   return {
     plugins: [
@@ -41,7 +54,8 @@ export default defineConfig(({ command, mode }) => {
     resolve: {
       alias: [
         { find: '@', replacement: path.resolve(__dirname, 'src') },
-        ...(useLocalTheme ? LOCAL_THEME_ALIASES : [])
+        ...(useLocalTheme ? LOCAL_THEME_ALIASES : []),
+        ...(useLocalPatchNotes ? LOCAL_PATCH_NOTES_ALIASES : [])
       ],
       // the local theme checkout has its own dev copies of these; one shared copy keeps React's
       // hooks and Clerk's context working across the two

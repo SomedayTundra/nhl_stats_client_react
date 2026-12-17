@@ -27,8 +27,8 @@
     {
         "name": "PATCH NOTES",
         "description": "the Patch Notes page and the workflow that drafts patch notes",
-        "roots": ["src/components/PatchNotes.tsx", "scripts/draft-patch-notes.mjs", "scripts/check-patch-note-labels.mjs"],
-        "paths": ["patch-notes/**", ".github/workflows/patch-notes-draft.yml"]
+        "roots": ["src/components/PatchNotes.tsx"],
+        "paths": ["patch-notes/**", "patch-notes.config.json", ".github/workflows/patch-notes-draft.yml"]
     },
     {
         "name": "FARM RUNS",

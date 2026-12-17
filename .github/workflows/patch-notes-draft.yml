@@ -1,6 +1,7 @@
 # Drafts patch notes for commits that reached main since the last published notes, and opens (or
 # updates) that day's PR from patch-notes/draft-YYYY-MM-DD. GitHub's PR notification email is the
-# "a draft is ready" signal. Edit the note in the PR, then merge it to publish. See scripts/draft-patch-notes.mjs.
+# "a draft is ready" signal. Edit the note in the PR, then merge it to publish. The drafting is
+# `st-patch-notes draft` from @somedaytundra/patch-notes, set up by patch-notes.config.json.
 #
 # Needs repo secrets CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, which bills runs to the
 # Claude subscription instead of the API) and SERVER_REPO_TOKEN (a fine-grained PAT with read-only
@@ -54,7 +55,7 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
 
       - id: draft
-        run: node scripts/draft-patch-notes.mjs
+        run: npx st-patch-notes draft
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           SERVER_DIR: .server
