@@ -5,10 +5,17 @@ import { somedaytundraTheme } from '@somedaytundra/theme/vite'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// This project's folder, with a Windows drive letter always uppercase. Vite's root otherwise comes
+// from process.cwd(), which keeps whatever case the launching shell used (some hand vite `c:\...`),
+// while modules reached through the aliases below carry __dirname's `C:\...`. With the two
+// disagreeing, import.meta.glob('/patch-notes/*.md') in PatchNotes.tsx resolved to
+// `../../../../../../c:/...` and the module failed to load. Setting root from here keeps both in step.
+const PROJECT_ROOT = path.resolve(__dirname).replace(/^[a-z]:/, (drive) => drive.toUpperCase())
+
 // The dev server uses a sibling checkout of the SomedayTundra theme, when there is one, so theme
 // edits show up without tagging a release; builds (and `ST_THEME_SOURCE=github npm run dev`) use
 // the tagged GitHub release in package.json. Keep these in step with the package's `exports`.
-const LOCAL_THEME = path.resolve(__dirname, '../somedaytundra_theme')
+const LOCAL_THEME = path.resolve(PROJECT_ROOT, '../somedaytundra_theme')
 const LOCAL_THEME_ALIASES: Alias[] = [
   { find: /^@somedaytundra\/theme$/, replacement: `${LOCAL_THEME}/dist/index.js` },
   { find: /^@somedaytundra\/theme\/clerk$/, replacement: `${LOCAL_THEME}/dist/clerk.js` },
@@ -17,7 +24,7 @@ const LOCAL_THEME_ALIASES: Alias[] = [
 
 // The same for the shared patch notes page, from a sibling checkout of @somedaytundra/patch-notes
 // (`ST_PATCH_NOTES_SOURCE=github npm run dev` uses the release). Keep these in step with its `exports`.
-const LOCAL_PATCH_NOTES = path.resolve(__dirname, '../somedaytundra_patch_notes')
+const LOCAL_PATCH_NOTES = path.resolve(PROJECT_ROOT, '../somedaytundra_patch_notes')
 const LOCAL_PATCH_NOTES_ALIASES: Alias[] = [
   { find: /^@somedaytundra\/patch-notes$/, replacement: `${LOCAL_PATCH_NOTES}/dist/index.js` },
   { find: /^@somedaytundra\/patch-notes\/patch-notes\.css$/, replacement: `${LOCAL_PATCH_NOTES}/css/patch-notes.css` }
@@ -37,6 +44,7 @@ export default defineConfig(({ command, mode }) => {
   if (useLocalPatchNotes) console.log(`  using the local patch notes at ${LOCAL_PATCH_NOTES}`)
 
   return {
+    root: PROJECT_ROOT,
     plugins: [
       react({
         babel: {
@@ -53,7 +61,7 @@ export default defineConfig(({ command, mode }) => {
     },
     resolve: {
       alias: [
-        { find: '@', replacement: path.resolve(__dirname, 'src') },
+        { find: '@', replacement: path.resolve(PROJECT_ROOT, 'src') },
         ...(useLocalTheme ? LOCAL_THEME_ALIASES : []),
         ...(useLocalPatchNotes ? LOCAL_PATCH_NOTES_ALIASES : [])
       ],
