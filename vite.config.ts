@@ -30,6 +30,14 @@ const LOCAL_PATCH_NOTES_ALIASES: Alias[] = [
   { find: /^@somedaytundra\/patch-notes\/patch-notes\.css$/, replacement: `${LOCAL_PATCH_NOTES}/css/patch-notes.css` }
 ]
 
+// And for the shared Jira page, from a sibling checkout of @somedaytundra/jira (`ST_JIRA_SOURCE=github npm run dev`
+// uses the release). Keep these in step with its `exports`.
+const LOCAL_JIRA = path.resolve(PROJECT_ROOT, '../somedaytundra_jira')
+const LOCAL_JIRA_ALIASES: Alias[] = [
+  { find: /^@somedaytundra\/jira$/, replacement: `${LOCAL_JIRA}/dist/index.js` },
+  { find: /^@somedaytundra\/jira\/jira\.css$/, replacement: `${LOCAL_JIRA}/css/jira.css` }
+]
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   const useLocalTheme =
@@ -42,6 +50,11 @@ export default defineConfig(({ command, mode }) => {
     process.env.ST_PATCH_NOTES_SOURCE !== 'github' &&
     fs.existsSync(path.join(LOCAL_PATCH_NOTES, 'dist/index.js'))
   if (useLocalPatchNotes) console.log(`  using the local patch notes at ${LOCAL_PATCH_NOTES}`)
+  const useLocalJira =
+    command === 'serve' &&
+    process.env.ST_JIRA_SOURCE !== 'github' &&
+    fs.existsSync(path.join(LOCAL_JIRA, 'dist/index.js'))
+  if (useLocalJira) console.log(`  using the local Jira page at ${LOCAL_JIRA}`)
 
   return {
     root: PROJECT_ROOT,
@@ -63,11 +76,12 @@ export default defineConfig(({ command, mode }) => {
       alias: [
         { find: '@', replacement: path.resolve(PROJECT_ROOT, 'src') },
         ...(useLocalTheme ? LOCAL_THEME_ALIASES : []),
-        ...(useLocalPatchNotes ? LOCAL_PATCH_NOTES_ALIASES : [])
+        ...(useLocalPatchNotes ? LOCAL_PATCH_NOTES_ALIASES : []),
+        ...(useLocalJira ? LOCAL_JIRA_ALIASES : [])
       ],
-      // the local theme checkout has its own dev copies of these; one shared copy keeps React's
-      // hooks and Clerk's context working across the two
-      dedupe: ['react', 'react-dom', '@clerk/react']
+      // the local package checkouts have their own dev copies of these; one shared copy keeps React's
+      // hooks, Clerk's context and the Jira page's React Query client working across them
+      dedupe: ['react', 'react-dom', '@clerk/react', '@tanstack/react-query']
     },
     build: {
       outDir: 'dist',

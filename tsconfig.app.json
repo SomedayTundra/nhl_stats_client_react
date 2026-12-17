@@ -27,6 +27,11 @@
       "@somedaytundra/patch-notes": [
         "../somedaytundra_patch_notes/dist/index.d.ts",
         "./node_modules/@somedaytundra/patch-notes/dist/index.d.ts"
+      ],
+      // and the shared Jira page
+      "@somedaytundra/jira": [
+        "../somedaytundra_jira/dist/index.d.ts",
+        "./node_modules/@somedaytundra/jira/dist/index.d.ts"
       ]
     },
 

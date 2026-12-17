@@ -21,7 +21,7 @@ const MODES: {mode: PlayoffsMode; label: string; tooltip: string}[] = [
 ]
 
 // a single wheel flick (especially on a trackpad) fires a burst of events; events closer together
-// than this count as one gesture, the same window EraSelect and JiraStatusSelect use. Unlike those
+// than this count as one gesture, the same window EraSelect and the Jira page's status filter use. Unlike those
 // (which step through a list, so a long gesture may step more than once), this measures from the
 // gesture's previous *event*, not its previous flip: a two-way toggle flipping every 120ms through
 // one long swipe would just bounce back and forth
