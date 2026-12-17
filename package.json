@@ -11,7 +11,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p .",
-    "check:patch-note-labels": "node scripts/check-patch-note-labels.mjs",
+    "check:patch-note-labels": "st-patch-notes check",
     "preview": "vite preview",
     "test:e2e": "playwright test"
   },
@@ -19,6 +19,7 @@
     "@clerk/react": "^6.18.5",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/utilities": "^3.2.2",
+    "@somedaytundra/patch-notes": "github:SomedayTundra/somedaytundra_patch_notes#v0.1.0",
     "@somedaytundra/theme": "github:SomedayTundra/somedaytundra_theme#v0.3.6",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-query": "^5.101.2",
@@ -34,7 +35,6 @@
     "react-calendar": "^6.0.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
     "react-toastify": "^11.0.5",
     "recharts": "^2.15.4",
     "tailwind-merge": "^3.4.1",
@@ -66,6 +66,7 @@
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
+    "github:SomedayTundra/somedaytundra_patch_notes": true,
     "github:SomedayTundra/somedaytundra_theme": true,
     "msw": false
   }
