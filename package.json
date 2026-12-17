@@ -20,7 +20,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/utilities": "^3.2.2",
     "@somedaytundra/jira": "github:SomedayTundra/somedaytundra_jira#v0.1.0",
-    "@somedaytundra/patch-notes": "github:SomedayTundra/somedaytundra_patch_notes#v0.1.1",
+    "@somedaytundra/patch-notes": "github:SomedayTundra/somedaytundra_patch_notes#v0.1.2",
     "@somedaytundra/theme": "github:SomedayTundra/somedaytundra_theme#v0.3.6",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-query": "^5.101.2",
