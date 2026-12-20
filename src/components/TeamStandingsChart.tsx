@@ -69,6 +69,16 @@ const MAX_LOGO_SIZE = 64
 const LOGO_SIZE_STEP = 8
 const DEFAULT_LOGO_SIZE = 48
 
+// how long (ms) the lines take to animate to new data, chosen in the "More" menu (Recharts' own
+// default is 1500)
+const animationDurations = [250, 500, 1000, 1500] as const
+type AnimationDuration = typeof animationDurations[number]
+const DEFAULT_ANIMATION_DURATION: AnimationDuration = 1000
+
+function isAnimationDuration(value: unknown): value is AnimationDuration {
+    return (animationDurations as readonly unknown[]).includes(value)
+}
+
 // the plot area's left edge is the chart's left margin plus the y-axis's width (Recharts' default,
 // set explicitly so this stays true); a row of tied hover logos that would start left of it is
 // laid out rightward instead
@@ -136,11 +146,11 @@ const CHART_MODE_OPTIONS: { mode: ChartMode, label: string, tooltip: string }[] 
 //
 // NHL-92: the logo size and the sidebar's swatches/logos choice live in the "More" menu for good,
 // below whatever else has folded into it, so the menu is always there. NHL-124: so do the line
-// type and Show dots.
+// type and Show dots. NHL-132: and the animation speed.
 type InlineRow = 'stat' | 'mode'
-type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode'
+type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode' | 'animation'
 const INLINE_ROW_ORDER: InlineRow[] = ['stat', 'mode']
-const MENU_ONLY_ROWS: MenuRow[] = ['lineType', 'dots', 'logoSize', 'iconMode']
+const MENU_ONLY_ROWS: MenuRow[] = ['lineType', 'dots', 'logoSize', 'iconMode', 'animation']
 type ToolbarLayout = { dates: 'full' | 'wings', inline: InlineRow[] }
 const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
     {dates: 'full', inline: ['stat', 'mode']},
@@ -165,6 +175,7 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
     dots: undefined,
     logoSize: 'Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)',
     iconMode: 'Choose between team swatches and team logos in the sidebar',
+    animation: 'How long the lines take to move to new data, in milliseconds',
 }
 
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
@@ -415,6 +426,12 @@ export default function TeamStandingsChart() {
         deserialize: (raw) => {
             const parsed = JSON.parse(raw)
             return isSidebarIconMode(parsed) ? parsed : 'swatch'
+        },
+    })
+    const [animationDuration, setAnimationDuration] = useLocalStorageState<AnimationDuration>('nhlStats.chart.animationDuration', DEFAULT_ANIMATION_DURATION, {
+        deserialize: (raw) => {
+            const parsed = JSON.parse(raw)
+            return isAnimationDuration(parsed) ? parsed : DEFAULT_ANIMATION_DURATION
         },
     })
     const [selectedTeams, setSelectedTeams] = useLocalStorageState<string[]>('nhlStats.selectedTeams', [])  // NHL-49: have table, chart, and playoffs all sync to the same teams and season
@@ -844,6 +861,24 @@ export default function TeamStandingsChart() {
         </div>
     )
 
+    // only ever in the "More" menu (NHL-132): one button per duration, in ms
+    const animationSegmented = (
+        <div className='flex rounded-md border p-0.5'>
+            {animationDurations.map((duration) => (
+                <button
+                    key={duration}
+                    type='button'
+                    onClick={() => setAnimationDuration(duration)}
+                    aria-pressed={animationDuration === duration}
+                    aria-label={`${duration} milliseconds`}
+                    className={cn('rounded-sm px-2 py-1 text-sm tabular-nums hover:bg-accent', animationDuration === duration && 'bg-st-accent-tint font-medium')}
+                >
+                    {duration}
+                </button>
+            ))}
+        </div>
+    )
+
     const menuRowLabel: Record<MenuRow, string> = {
         stat: 'Stat',
         mode: 'Values',
@@ -851,6 +886,7 @@ export default function TeamStandingsChart() {
         dots: 'Show dots',
         logoSize: 'Logo size',
         iconMode: 'Sidebar shows',
+        animation: 'Animation (ms)',
     }
     const menuRowControl = (row: MenuRow): React.ReactNode => {
         switch (row) {
@@ -860,6 +896,7 @@ export default function TeamStandingsChart() {
             case 'dots': return dotsSwitch
             case 'logoSize': return logoSizeStepper
             case 'iconMode': return iconModeSegmented
+            case 'animation': return animationSegmented
         }
     }
     // the rows that hold a <Select>, and its tooltip state
@@ -948,10 +985,9 @@ export default function TeamStandingsChart() {
     let chartArea: React.ReactNode
     if (selectedTeams.length === 0) {
         chartArea = <p className='p-4 text-center'>No teams selected</p>
-    } else if (isPending || isPlaceholderData) {
-        // useTeamStats keeps the previous date range's data as placeholderData so React Query has
-        // something to show during a refetch; for the chart we'd rather blank it out immediately and
-        // show "Loading..." than leave stale points on screen while the new range loads
+    } else if (isPending) {
+        // nothing to draw yet. Once there is, a new date range keeps the old one up as placeholderData
+        // (see useTeamStats), drawn below under a "Loading..." overlay
         chartArea = <p className='p-4 text-center'>Loading...</p>
     } else if (error) {
         chartArea = <p className='p-4 text-center'>An error occurred: {error.message}</p>
@@ -1110,7 +1146,20 @@ export default function TeamStandingsChart() {
         }
 
         chartArea = (
-            <div className='flex h-full w-full flex-row'>
+            <div className='relative flex h-full w-full flex-row'>
+                {/* NHL-132: while a new date range loads, the old range's chart stays up (the
+                    placeholderData from useTeamStats) and this sits on top of it where the plain
+                    "Loading..." used to be. Keeping the same LineChart mounted is what lets Recharts
+                    animate the lines to the new data once it lands, as it does between cached ranges.
+                    It fades in after a short delay, so a quick fetch shows no overlay at all */}
+                {isPlaceholderData && (
+                    <div
+                        role='status'
+                        className='pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-md border bg-card/75 px-4 py-2 shadow-sm backdrop-blur-[2px] animate-in fade-in duration-200 delay-200 fill-mode-backwards'
+                    >
+                        Loading...
+                    </div>
+                )}
                 {/* wraps ChartContainer (rather than ref-ing it directly) purely so the wheel
                     listener above has a plain DOM node to attach to */}
                 <div ref={setChartWheelArea} className='h-full min-w-0 flex-1'>
@@ -1165,6 +1214,7 @@ export default function TeamStandingsChart() {
                                     type={lineType}
                                     stroke={colorForTeam(abbrev)}
                                     strokeWidth={2}
+                                    animationDuration={animationDuration}
                                     dot={atRest || showDots ? renderLineDot(abbrev) : false}
                                     activeDot={renderActiveDot(abbrev)}
                                 />
