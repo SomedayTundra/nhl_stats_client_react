@@ -21,6 +21,42 @@ export function statOverRange(stat: StatType, start: TeamStatEntry, end: TeamSta
     }
 }
 
+// NHL-124: each team's standings on the first day of a date range, the baseline statOverRange measures from. That's
+// the team's earliest day in the entries, found by date rather than by position: the server sends one team's days
+// after another's
+export function rangeStartByTeam(entries: readonly TeamStatEntry[]): Map<string, TeamStatEntry> {
+    const rangeStarts = new Map<string, TeamStatEntry>()
+    entries.forEach((entry) => {
+        const rangeStart = rangeStarts.get(entry.teamAbbrev)
+        if (rangeStart === undefined || entry.date < rangeStart.date) {
+            rangeStarts.set(entry.teamAbbrev, entry)
+        }
+    })
+    return rangeStarts
+}
+
+// the value a team's chart line plots for one day: its season-to-date stat, or, given the range's first-day standings
+// (rangeStartByTeam), its stat over the range so far
+export function chartStatValue(stat: StatType, entry: TeamStatEntry, rangeStarts: ReadonlyMap<string, TeamStatEntry> | null): number {
+    const rangeStart = rangeStarts?.get(entry.teamAbbrev)
+    return rangeStart ? statOverRange(stat, rangeStart, entry) : entry[stat]
+}
+
+// NHL-99: the league average on each date (keyed 'YYYY-MM-DD'): the mean, over every team with standings that day
+// (not just the teams picked for the chart), of the value its own line would plot (chartStatValue). So it follows the
+// chart's stat and its Range/Season mode, and in Range mode it starts at zero on the From date like the teams do. A
+// percentage is averaged team by team, as the average team's percentage, rather than pooled over the league's games.
+export function leagueAverageByDate(stat: StatType, entries: readonly TeamStatEntry[], rangeStarts: ReadonlyMap<string, TeamStatEntry> | null): Map<string, number> {
+    const totals = new Map<string, { sum: number, count: number }>()
+    entries.forEach((entry) => {
+        const total = totals.get(entry.date) ?? {sum: 0, count: 0}
+        total.sum += chartStatValue(stat, entry, rangeStarts)
+        total.count += 1
+        totals.set(entry.date, total)
+    })
+    return new Map(Array.from(totals, ([date, {sum, count}]) => [date, sum / count]))
+}
+
 // given a StatType, return a UI-usable label
 export function statToLabel(stat: StatType): string {
     let label: string
