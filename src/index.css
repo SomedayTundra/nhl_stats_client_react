@@ -96,6 +96,10 @@
     --table-header-bg: var(--st-accent-soft);
     --table-header-fg: var(--st-accent-soft-ink);
 
+    /* the chart's league-average line (NHL-99): a translucent neutral grey, faint enough that the
+       team lines read over it */
+    --chart-league-average: oklch(0.556 0 0 / 35%);
+
     /* named for the old navbar palette; still used for chips, the chart grid, the footer */
     --navbar-bg: var(--st-accent-tint);
     --navbar-fg: var(--st-accent-soft-ink);
@@ -149,6 +153,9 @@
     --wildcard-out-text: color-mix(in oklab, var(--st-ink) 60.84%, var(--st-page));
     --wildcard-out-gdiff-positive: oklch(from var(--color-green-600) calc(l - 0.06) c h);
     --wildcard-out-gdiff-negative: oklch(from var(--color-red-600) calc(l - 0.06) c h);
+
+    /* the league-average line: a pale grey on the near-black page, translucent like Glacier Forest's */
+    --chart-league-average: oklch(0.9 0 0 / 45%);
 
     /* gray-800 with its lightness raised 20%, so the numbers read a touch more clearly on near-black */
     --row-number: oklch(from var(--color-gray-800) calc(l * 1.2) c h);

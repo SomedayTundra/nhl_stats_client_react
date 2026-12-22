@@ -5,6 +5,7 @@ import {createPortal} from 'react-dom'
 import 'react-calendar/dist/Calendar.css'
 import {CartesianGrid, Dot, Line, LineChart, XAxis, YAxis} from 'recharts'
 import {Card, CardContent} from './ui/card'
+import nhlShield from '@/assets/nhl_logo.png'
 import {type ChartConfig, ChartContainer, ChartTooltip} from './ui/chart'
 
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './ui/select'
@@ -17,6 +18,8 @@ import TeamChooser from '@/components/TeamChooser.tsx'
 import {Button} from '@/components/ui/button'
 import {Switch} from '@/components/ui/switch'
 import {Field} from '@/components/ui/field.tsx'
+import {Label} from '@/components/ui/label'
+import {Separator} from '@/components/ui/separator'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {deserializeDate, formatApiDateForDisplay, formatDateForApi, limitDateToYesterday, parseApiDateString, serializeDate} from '@/lib/date.ts'
 import {cn} from '@/lib/utils'
@@ -30,7 +33,7 @@ import {type DateRange, fittedLockedDays, lockedRangeFrom, lockedRangeTo, rangeA
 import {useNavigate} from '@tanstack/react-router'
 import {STAT_SELECTOR_TIP, StatSelector} from '@/components/StatSelector.tsx'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
-import {isStatType, showStatAsPercent, statOverRange, statToLabel, type StatType} from '@/lib/stat.ts'
+import {chartStatValue, isStatType, leagueAverageByDate, rangeStartByTeam, showStatAsPercent, statToLabel, type StatType} from '@/lib/stat.ts'
 
 const lineTypes = [
     'basis', 'bump', 'linear', 'monotone', 'natural', 'step',
@@ -118,6 +121,25 @@ function formatPaddedPoints(value: number | string | undefined): string {
     return value === undefined ? '' : String(value).padStart(3, POINTS_PAD_CHAR)
 }
 
+// NHL-99: the league average's tally has a decimal place (36.8) where the teams' are whole, so while it's in the
+// sidebar every whole number gets this much room on its right instead of a ".0", which scoots it left until its ones
+// digit lines up with the average's: one character for the point and one for the tenths, exact in the monospaced font.
+// Padding rather than trailing blank characters, which a browser may collapse at the end of a line
+const DECIMAL_ROOM_CLASS = 'pr-[2ch]'
+
+// the league average's tally to one decimal place, or whole (and then given DECIMAL_ROOM_CLASS like the teams') when
+// it rounds to a whole number
+function formatLeagueAverageTally(value: number | string | undefined): { text: string, whole: boolean } {
+    if (typeof value !== 'number') {
+        return {text: '', whole: false}
+    }
+    const rounded = Math.round(value * 10) / 10
+    // String() rather than toFixed(): it writes -0 as "0"
+    return Number.isInteger(rounded)
+        ? {text: formatPaddedPoints(String(rounded)), whole: true}
+        : {text: rounded.toFixed(1).padStart(5, POINTS_PAD_CHAR), whole: false}
+}
+
 // format percentages (like Win% and Point%) to three decimal places, and strip the inevitable leading-zero
 function formatPercent(value: number | string | undefined): string {
     return (typeof value === 'number') ? value.toFixed(3).replace(/^0/, '') : ''
@@ -147,22 +169,38 @@ const CHART_MODE_OPTIONS: { mode: ChartMode, label: string, tooltip: string }[] 
 // NHL-92: the logo size and the sidebar's swatches/logos choice live in the "More" menu for good,
 // below whatever else has folded into it, so the menu is always there. NHL-124: so do the line
 // type and Show dots. NHL-132: and the animation speed.
-type InlineRow = 'stat' | 'mode'
+//
+// NHL-99: the league-average toggle sits after the Range/Season switch, and is the first thing to fold, before the
+// dates give up their full width, so it only ever takes room nothing else needs. Folded, it goes between Show dots
+// and Logo size rather than at the top with the other folded controls.
+type InlineRow = 'stat' | 'mode' | 'average'
 type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode' | 'animation'
-const INLINE_ROW_ORDER: InlineRow[] = ['stat', 'mode']
-const MENU_ONLY_ROWS: MenuRow[] = ['lineType', 'dots', 'logoSize', 'iconMode', 'animation']
+// every row the menu can hold, in its order; the inline ones are there only while folded
+const MENU_ROW_ORDER: MenuRow[] = ['stat', 'mode', 'lineType', 'dots', 'average', 'logoSize', 'iconMode', 'animation']
+// the menu draws a rule above this row, splitting how the lines are drawn from the rest
+const MENU_RULE_BEFORE: MenuRow = 'logoSize'
 type ToolbarLayout = { dates: 'full' | 'wings', inline: InlineRow[] }
 const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
+    {dates: 'full', inline: ['stat', 'mode', 'average']},
     {dates: 'full', inline: ['stat', 'mode']},
     {dates: 'wings', inline: ['stat', 'mode']},
     {dates: 'wings', inline: ['stat']},
     {dates: 'wings', inline: []},
 ]
 
-// the menu's rows for a layout: every inline control that layout folded away, then the menu-only ones
+// the menu's rows for a layout: every row but the controls that layout shows inline
 function menuRows(layout: ToolbarLayout): MenuRow[] {
-    return [...INLINE_ROW_ORDER.filter((row) => !layout.inline.includes(row)), ...MENU_ONLY_ROWS]
+    return MENU_ROW_ORDER.filter((row) => !(layout.inline as MenuRow[]).includes(row))
 }
+
+// NHL-99: the league-average line's data key (no team's abbreviation), and its name in the sidebar
+const LEAGUE_AVERAGE_KEY = 'leagueAverage'
+const LEAGUE_AVERAGE_NAME = 'AVG'
+const LEAGUE_AVERAGE_TIP = 'Show the league average as a faint line: every team\'s value of the same stat, averaged, on each day'
+// wide and faint, so it reads as a band behind the team lines rather than another team; its color is a CSS variable
+// with a value for each theme (index.css)
+const LEAGUE_AVERAGE_STROKE_WIDTH = 10
+const LEAGUE_AVERAGE_COLOR = 'var(--chart-league-average)'
 
 // each "More" menu row's tooltip: the same one the control shows inline, where it has one ("Show
 // dots" has none, and the Range/Season switch's two buttons carry their own). The logo size and
@@ -171,6 +209,7 @@ function menuRows(layout: ToolbarLayout): MenuRow[] {
 const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
     stat: STAT_SELECTOR_TIP,
     mode: undefined,
+    average: LEAGUE_AVERAGE_TIP,
     lineType: 'Line Type',
     dots: undefined,
     logoSize: 'Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)',
@@ -181,7 +220,7 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
 const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
     season: 145, 'dates:full': 643, 'dates:wings': 319,
-    teams: 155, stat: 160, mode: 175, more: 41,
+    teams: 155, stat: 160, mode: 175, average: 120, more: 41,
 }
 // slack so a rounding pixel or two never tips the last item into overlapping the edge
 const TOOLBAR_FIT_SLACK_PX = 8
@@ -351,6 +390,8 @@ type DockedTooltipPanelProps = {
 // only reads sidebarIconMode to decide what each row draws
 function DockedTooltipPanel({payload, label, scrollContainerRef, teamLogoByAbbrev, sidebarIconMode, statType, title}: DockedTooltipPanelProps) {
     const sorted = payload ? [...payload].sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0)) : null
+    // NHL-99: whether the teams' whole tallies make room for the average's decimal place (see DECIMAL_ROOM_CLASS)
+    const leagueAverageListed = sorted?.some((item) => item.dataKey === LEAGUE_AVERAGE_KEY) ?? false
 
     return (
         <div className='h-full w-36 shrink-0 border-l flex flex-col text-xs'>
@@ -368,20 +409,48 @@ function DockedTooltipPanel({payload, label, scrollContainerRef, teamLogoByAbbre
                         {sorted.map((item) => {
                             const abbrev = String(item.name ?? item.dataKey ?? '')
                             const logoFilename = teamLogoByAbbrev.get(abbrev)
+                            // NHL-99: the league average (when shown) takes its place among the teams, its row filled
+                            // with its line's color, and a tally to one decimal place. Its icon is the NHL shield. In
+                            // logo mode it sits in a crest's 32px box, as tall as a crest's artwork (which fills only
+                            // about 62% of its image); in swatch mode it's as tall as the text (a swatch's size would
+                            // make it unreadable), so the row keeps its height
+                            const isLeagueAverage = item.dataKey === LEAGUE_AVERAGE_KEY
+                            let value: string
+                            // a whole tally listed alongside the average's decimal one
+                            let roomForDecimal = false
+                            if (showStatAsPercent(statType)) {
+                                value = formatPercent(item.value)
+                            } else if (isLeagueAverage) {
+                                const tally = formatLeagueAverageTally(item.value)
+                                value = tally.text
+                                roomForDecimal = tally.whole
+                            } else {
+                                value = formatPaddedPoints(item.value)
+                                roomForDecimal = leagueAverageListed
+                            }
                             return (
-                                <div key={item.dataKey} className='flex items-center gap-1.5 whitespace-nowrap py-0.5 [font-family:var(--mono)] tabular-nums'>
+                                <div
+                                    key={item.dataKey}
+                                    // the fill reaches a little past the text on each side, so the row reads as a band
+                                    className={cn('flex items-center gap-1.5 whitespace-nowrap py-0.5 [font-family:var(--mono)] tabular-nums', isLeagueAverage && '-mx-1 rounded-sm px-1')}
+                                    style={isLeagueAverage ? {backgroundColor: LEAGUE_AVERAGE_COLOR} : undefined}
+                                >
                                     {/* height-only (no fixed width): the source crests aren't
                                         square, so pinning both dimensions would letterbox the
                                         visible mark down well under this height */}
-                                    {sidebarIconMode === 'logo' && logoFilename ? (
+                                    {isLeagueAverage && sidebarIconMode === 'logo' ? (
+                                        <span className='flex size-8 shrink-0 items-center justify-center'>
+                                            <img src={nhlShield} alt='' className='h-5 w-auto'/>
+                                        </span>
+                                    ) : isLeagueAverage ? (
+                                        <img src={nhlShield} alt='' className='h-4 w-auto shrink-0'/>
+                                    ) : sidebarIconMode === 'logo' && logoFilename ? (
                                         <img src={getTeamLogoUrl(logoFilename, '1x')} alt='' className='h-8 w-auto shrink-0'/>
                                     ) : (
                                         <span className='inline-block size-2 shrink-0 rounded-[2px]' style={{backgroundColor: item.color}}/>
                                     )}
                                     <span>{abbrev}</span>
-                                    <span className='ml-auto'>{
-                                        showStatAsPercent(statType) ? formatPercent(item.value) : formatPaddedPoints(item.value)
-                                    }</span>
+                                    <span className={cn('ml-auto', roomForDecimal && DECIMAL_ROOM_CLASS)}>{value}</span>
                                 </div>
                             )
                         })}
@@ -419,6 +488,7 @@ export default function TeamStandingsChart() {
     })
 
     const [showDots, setShowDots] = useLocalStorageState<boolean>('nhlStats.chart.showDots', false)
+    const [showLeagueAverage, setShowLeagueAverage] = useLocalStorageState<boolean>('nhlStats.chart.showLeagueAverage', false)
     // the chart's logos use the dark-background crests on Aurora
     const darkTheme = useTheme().theme === 'aurora'
     const [logoSize, setLogoSize] = useLocalStorageState<number>('nhlStats.chart.logoSize', DEFAULT_LOGO_SIZE)
@@ -799,6 +869,22 @@ export default function TeamStandingsChart() {
 
     const modeControl = <ChartModeSwitch mode={chartMode} onChange={setChartMode}/>
 
+    // NHL-99: inline it's labelled and carries its own tooltip; in the menu its row does both (see MenuRowTooltip)
+    const leagueAverageSwitch = (
+        <Switch id='league-average-switch' name='league-average-switch' aria-label='Show league average' checked={showLeagueAverage} onCheckedChange={setShowLeagueAverage}/>
+    )
+    const leagueAverageControl = (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
+                    {leagueAverageSwitch}
+                    <Label htmlFor='league-average-switch' className='whitespace-nowrap'>League avg</Label>
+                </Field>
+            </TooltipTrigger>
+            <TooltipContent side='top' className='max-w-xs text-balance'>{LEAGUE_AVERAGE_TIP}</TooltipContent>
+        </Tooltip>
+    )
+
     // only ever in the "More" menu (NHL-124), whose row carries its tooltip (see MenuRowTooltip)
     const lineTypeMenuControl = (
         <div ref={setLineTypeWrapper} className='flex'>
@@ -882,6 +968,7 @@ export default function TeamStandingsChart() {
     const menuRowLabel: Record<MenuRow, string> = {
         stat: 'Stat',
         mode: 'Values',
+        average: 'League average',
         lineType: 'Line type',
         dots: 'Show dots',
         logoSize: 'Logo size',
@@ -892,6 +979,7 @@ export default function TeamStandingsChart() {
         switch (row) {
             case 'stat': return statMenuControl
             case 'mode': return modeControl
+            case 'average': return leagueAverageSwitch
             case 'lineType': return lineTypeMenuControl
             case 'dots': return dotsSwitch
             case 'logoSize': return logoSizeStepper
@@ -911,12 +999,15 @@ export default function TeamStandingsChart() {
     const renderMenuRows = (rows: MenuRow[]) => (
         <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 text-sm'>
             {rows.map((row) => (
-                <MenuRowTooltip key={row} tip={MENU_ROW_TIPS[row]} menu={moreMenu} selectTooltip={menuRowSelectTooltip[row]}>
-                    <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
-                        <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
-                        <div className='flex justify-end'>{menuRowControl(row)}</div>
-                    </div>
-                </MenuRowTooltip>
+                <React.Fragment key={row}>
+                    {row === MENU_RULE_BEFORE && <Separator className='col-span-2 my-1.5'/>}
+                    <MenuRowTooltip tip={MENU_ROW_TIPS[row]} menu={moreMenu} selectTooltip={menuRowSelectTooltip[row]}>
+                        <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
+                            <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
+                            <div className='flex justify-end'>{menuRowControl(row)}</div>
+                        </div>
+                    </MenuRowTooltip>
+                </React.Fragment>
             ))}
         </div>
     )
@@ -964,6 +1055,7 @@ export default function TeamStandingsChart() {
         switch (row) {
             case 'stat': return statControl
             case 'mode': return modeControl
+            case 'average': return leagueAverageControl
         }
     }
 
@@ -1000,29 +1092,25 @@ export default function TeamStandingsChart() {
 
         // NHL-124: in Range mode each point is the team's stat over the range so far (see
         // statOverRange), measured from the team's standings on the range's first day, so every line
-        // starts at zero. That's the team's earliest day in the data, found by date rather than by
-        // position: the server sends one team's days after another's
-        const rangeStartByAbbrev = new Map<string, TeamStatEntry>()
-        if (chartMode === 'range') {
-            teamStats.forEach((teamStatEntry: TeamStatEntry) => {
-                const rangeStart = rangeStartByAbbrev.get(teamStatEntry.teamAbbrev)
-                if (rangeStart === undefined || teamStatEntry.date < rangeStart.date) {
-                    rangeStartByAbbrev.set(teamStatEntry.teamAbbrev, teamStatEntry)
-                }
-            })
-        }
+        // starts at zero
+        const rangeStarts = chartMode === 'range' ? rangeStartByTeam(teamStats) : null
+        // NHL-99: worked out over every team in the data, not just the visible ones
+        const leagueAverages = showLeagueAverage ? leagueAverageByDate(statName, teamStats, rangeStarts) : null
 
         teamStats.forEach((teamStatEntry: TeamStatEntry) => {
             // get data entry for the given date
             let existingDate = chartData.find((entry) => entry['date'] == teamStatEntry.date)
             if (!existingDate) {
                 existingDate = {date: teamStatEntry.date}
+                const leagueAverage = leagueAverages?.get(teamStatEntry.date)
+                if (leagueAverage !== undefined) {
+                    existingDate[LEAGUE_AVERAGE_KEY] = leagueAverage
+                }
                 chartData.push(existingDate)
             }
 
             // add an entry associating this team's abbreviation with this team's value of the stat
-            const rangeStart = rangeStartByAbbrev.get(teamStatEntry.teamAbbrev)
-            existingDate[teamStatEntry.teamAbbrev] = rangeStart ? statOverRange(statName, rangeStart, teamStatEntry) : teamStatEntry[statName]
+            existingDate[teamStatEntry.teamAbbrev] = chartStatValue(statName, teamStatEntry, rangeStarts)
             teamNameByAbbrev.set(teamStatEntry.teamAbbrev, teamStatEntry.teamName)
             teamLogoByAbbrev.set(teamStatEntry.teamAbbrev, themedLogoFilename(teamStatEntry.logo, teamStatEntry.logoDark, darkTheme))
             const lineColor = (darkTheme && teamStatEntry.chartLineColorDark) || teamStatEntry.chartLineColor
@@ -1048,6 +1136,9 @@ export default function TeamStandingsChart() {
                 color: colorForTeam(abbrev),
             }
         })
+        if (leagueAverages) {
+            chartConfig[LEAGUE_AVERAGE_KEY] = {label: 'League average', color: LEAGUE_AVERAGE_COLOR}
+        }
 
         // teams tied on the selected stat at whichever date is currently hovered would render their active-dot
         // logos on top of each other; group them by that date's value and give each one after the
@@ -1091,6 +1182,11 @@ export default function TeamStandingsChart() {
                 value: chartData[lastIndexByAbbrev.get(abbrev)!][abbrev],
                 color: colorForTeam(abbrev),
             }))
+        // NHL-99: the league average's row at rest is the latest day's, the day the label names
+        const latestLeagueAverage = chartData.length > 0 ? chartData[chartData.length - 1][LEAGUE_AVERAGE_KEY] : undefined
+        if (typeof latestLeagueAverage === 'number') {
+            latestPayload.push({dataKey: LEAGUE_AVERAGE_KEY, name: LEAGUE_AVERAGE_NAME, value: latestLeagueAverage, color: LEAGUE_AVERAGE_COLOR})
+        }
         const latestLabel = chartData.length > 0 ? String(chartData[chartData.length - 1]['date']) : undefined
 
         // the logo drawn at a point: portaled into the shared top-most overlay layer (see
@@ -1207,6 +1303,22 @@ export default function TeamStandingsChart() {
                                 label={{value: statToLabel(statName), angle: -90, position: 'insideLeft'}}
                             />
                             <ChartTooltip cursor={true} content={() => null}/>
+                            {/* NHL-99: drawn first, so every team's line runs over it. No dots, and nothing
+                                drawn where the pointer is: the sidebar carries its value */}
+                            {leagueAverages && (
+                                <Line
+                                    key={LEAGUE_AVERAGE_KEY}
+                                    dataKey={LEAGUE_AVERAGE_KEY}
+                                    name={LEAGUE_AVERAGE_NAME}
+                                    type={lineType}
+                                    stroke={LEAGUE_AVERAGE_COLOR}
+                                    strokeWidth={LEAGUE_AVERAGE_STROKE_WIDTH}
+                                    strokeLinecap='round'
+                                    animationDuration={animationDuration}
+                                    dot={false}
+                                    activeDot={false}
+                                />
+                            )}
                             {visibleTeamAbbrevs.map((abbrev) => (
                                 <Line
                                     key={abbrev}
