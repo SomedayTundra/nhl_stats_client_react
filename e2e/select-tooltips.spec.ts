@@ -32,6 +32,8 @@ const CHOOSERS = [
     {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat'},
     {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat', inMenu: true},
     {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type', inMenu: true},
+    {path: '/nhl_stats_chart', trigger: '#stat-select', tip: 'Mousewheel to change the displayed stat', inContextMenu: true},
+    {path: '/nhl_stats_chart', trigger: '#line-type-select', tip: 'Line Type', inContextMenu: true},
     {path: '/nhl_playoffs', trigger: '#season-select', tip: 'Mousewheel to browse through time'},
     {path: '/league_shape_quiz', trigger: '#quiz-season', tip: 'Mousewheel to browse through time'},
 ]
@@ -59,24 +61,38 @@ async function expectStaysHidden(tooltip: Locator, why: string, {soft = false} =
     await (soft ? expect.soft(tooltip, why) : expect(tooltip, why)).toBeHidden()
 }
 
-// opens the page, and the "More" menu for a chooser that lives in it, so the chooser is on screen
-async function openChooser(page: Page, path: string, inMenu: boolean) {
+// opens the page, and the "More" menu or the chart's right-click menu (NHL-133) for a chooser that lives in one, so
+// the chooser is on screen; returns the chooser's trigger
+async function openChooser(page: Page, path: string, triggerSelector: string, inMenu: boolean, inContextMenu: boolean): Promise<Locator> {
     await page.setViewportSize(inMenu ? MENU_VIEWPORT : VIEWPORT)
     await openPage(page, path)
     if (inMenu) {
         await page.getByRole('button', {name: 'More options'}).click()
         await expect(page.locator('[data-slot="popover-content"]'), 'the "More" menu opened').toBeVisible()
     }
+    if (inContextMenu) {
+        // the middle of the chart's card, so the menu opens with room left of it for its rows' tooltips
+        const card = await page.locator('[data-slot="card"]').boundingBox()
+        if (card === null) {
+            throw new Error('no chart to right-click')
+        }
+        await page.mouse.click(card.x + card.width / 2, card.y + card.height / 3, {button: 'right'})
+        // by CSS, not role: an open select hides everything outside its list from the accessibility tree
+        const menu = page.locator('[data-slot="popover-content"][aria-label="Chart options"]')
+        await expect(menu, 'the right-click menu opened').toBeVisible()
+        // the toolbar shows a stat chooser of its own at this width
+        return menu.locator(triggerSelector)
+    }
+    return page.locator(triggerSelector)
 }
 
 requireBackend()
 
-for (const {path, trigger: triggerSelector, tip, inMenu = false} of CHOOSERS) {
-    const name = `${path} ${triggerSelector}${inMenu ? ' (in the "More" menu)' : ''}`
+for (const {path, trigger: triggerSelector, tip, inMenu = false, inContextMenu = false} of CHOOSERS) {
+    const name = `${path} ${triggerSelector}${inMenu ? ' (in the "More" menu)' : ''}${inContextMenu ? ' (in the right-click menu)' : ''}`
 
     test(`${name}: the tooltip hides while picking with the mouse and doesn't linger after`, async ({page}) => {
-        await openChooser(page, path, inMenu)
-        const trigger = page.locator(triggerSelector)
+        const trigger = await openChooser(page, path, triggerSelector, inMenu, inContextMenu)
         const tooltip = page.locator('[data-slot="tooltip-content"]').filter({hasText: tip})
         const options = page.getByRole('option')
 
@@ -109,8 +125,7 @@ for (const {path, trigger: triggerSelector, tip, inMenu = false} of CHOOSERS) {
     })
 
     test(`${name}: the tooltip doesn't linger after picking with the keyboard`, async ({page}) => {
-        await openChooser(page, path, inMenu)
-        const trigger = page.locator(triggerSelector)
+        const trigger = await openChooser(page, path, triggerSelector, inMenu, inContextMenu)
         const tooltip = page.locator('[data-slot="tooltip-content"]').filter({hasText: tip})
         const options = page.getByRole('option')
 

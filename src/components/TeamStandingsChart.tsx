@@ -11,7 +11,7 @@ import {type ChartConfig, ChartContainer, ChartTooltip} from './ui/chart'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './ui/select'
 import {ArrowRightLeftIcon, EllipsisIcon, LockIcon} from 'lucide-react'
 import {addDays, differenceInCalendarDays, subDays} from 'date-fns'
-import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
+import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import DatePickerWithNav from '@/components/DatePickerWithNav.tsx'
 import {SeasonSelect} from '@/components/SeasonSelect.tsx'
 import TeamChooser from '@/components/TeamChooser.tsx'
@@ -173,6 +173,9 @@ const CHART_MODE_OPTIONS: { mode: ChartMode, label: string, tooltip: string }[] 
 // NHL-99: the league-average toggle sits after the Range/Season switch, and is the first thing to fold, before the
 // dates give up their full width, so it only ever takes room nothing else needs. Folded, it goes between Show dots
 // and Logo size rather than at the top with the other folded controls.
+//
+// NHL-133: right-clicking the chart opens the same menu at the pointer, always with every row (see
+// handleChartContextMenu).
 type InlineRow = 'stat' | 'mode' | 'average'
 type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode' | 'animation'
 // every row the menu can hold, in its order; the inline ones are there only while folded
@@ -565,8 +568,6 @@ export default function TeamStandingsChart() {
     // mouse wheel over the (closed) line-type select steps through lineTypes, mirroring
     // SeasonSelect/EraSelect. Latest-value refs so the native listener can be bound once instead of
     // re-subscribed on every step (setLineType is React-stable, so it needs no ref).
-    // state (a callback ref) so the listener attaches each time the "More" menu opens and mounts the select
-    const [lineTypeWrapper, setLineTypeWrapper] = React.useState<HTMLDivElement | null>(null)
     const lineTypeOpenRef = React.useRef(false)
     const lineTypeRef = React.useRef(lineType)
     const lineTypeLastStepAtRef = React.useRef(0)
@@ -577,8 +578,12 @@ export default function TeamStandingsChart() {
     // native, non-passive wheel listener: React's synthetic onWheel is passive so it can't
     // preventDefault the page scroll. Acts only while the dropdown is closed and the pointer is
     // over the control - wheel down picks the next entry in the list, wheel up the previous.
-    React.useEffect(() => {
-        const wrapper = lineTypeWrapper
+    //
+    // A callback ref that returns its own cleanup (React 19), so the listener attaches each time a menu
+    // mounts the select. It's per node rather than one node held in state because the select can be
+    // mounted twice at once: right-clicking the chart while the "More" menu is open opens the
+    // right-click menu (NHL-133) as the "More" menu fades out, and each copy needs its own listener.
+    const lineTypeWheelRef = React.useCallback((wrapper: HTMLDivElement | null) => {
         if (wrapper === null) {
             return
         }
@@ -607,10 +612,11 @@ export default function TeamStandingsChart() {
 
         wrapper.addEventListener('wheel', handleWheel, {passive: false})
         return () => wrapper.removeEventListener('wheel', handleWheel)
-    }, [lineTypeWrapper, setLineType])
+    }, [setLineType])
 
     // the line-type select's tooltip state (NHL-121), which drives its row's tooltip in the "More" menu (the only place
-    // it lives, NHL-124). The stat select inline keeps its own; in the menu it drives its row's, below.
+    // it lives, NHL-124, besides the right-click menu, NHL-133). The stat select inline keeps its own; in a menu it
+    // drives its row's, below. Both menus share these: only one is ever open.
     const lineTypeTooltip = useSelectTooltip()
     const statMenuTooltip = useSelectTooltip()
 
@@ -619,13 +625,10 @@ export default function TeamStandingsChart() {
     // zoom out" convention), wheel up grows them; setLogoSize's functional updater already clamps
     // at MIN/MAX_LOGO_SIZE, so the handler doesn't need to duplicate that.
     //
-    // state (a callback ref), not a plain useRef, for the same reason as chartWheelArea above:
-    // it guarantees the listener attaches (or re-attaches) exactly when the DOM node exists,
-    // rather than only if it already existed at this component's very first render.
-    const [logoSizeControls, setLogoSizeControls] = React.useState<HTMLDivElement | null>(null)
+    // a callback ref with its own cleanup, like the line-type one above and for the same reason: the
+    // control lives in both the "More" menu and the right-click menu, and both can be mounted at once
     const logoSizeLastStepAtRef = React.useRef(0)
-    React.useEffect(() => {
-        const controls = logoSizeControls
+    const logoSizeWheelRef = React.useCallback((controls: HTMLDivElement | null) => {
         if (controls === null) {
             return
         }
@@ -650,7 +653,7 @@ export default function TeamStandingsChart() {
 
         controls.addEventListener('wheel', handleWheel, {passive: false})
         return () => controls.removeEventListener('wheel', handleWheel)
-    }, [logoSizeControls, setLogoSize])
+    }, [setLogoSize])
 
     // when the selected season changes, snap the date range back inside it: keep the existing
     // from/to only if they already sit within the new season (and stay ordered), else fall back to
@@ -870,14 +873,15 @@ export default function TeamStandingsChart() {
     const modeControl = <ChartModeSwitch mode={chartMode} onChange={setChartMode}/>
 
     // NHL-99: inline it's labelled and carries its own tooltip; in the menu its row does both (see MenuRowTooltip)
-    const leagueAverageSwitch = (
-        <Switch id='league-average-switch' name='league-average-switch' aria-label='Show league average' checked={showLeagueAverage} onCheckedChange={setShowLeagueAverage}/>
+    // only the inline one has an id, for its label: the right-click menu (NHL-133) can show a second one beside it
+    const renderLeagueAverageSwitch = (id?: string) => (
+        <Switch id={id} name={id} aria-label='Show league average' checked={showLeagueAverage} onCheckedChange={setShowLeagueAverage}/>
     )
     const leagueAverageControl = (
         <Tooltip>
             <TooltipTrigger asChild>
                 <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
-                    {leagueAverageSwitch}
+                    {renderLeagueAverageSwitch('league-average-switch')}
                     <Label htmlFor='league-average-switch' className='whitespace-nowrap'>League avg</Label>
                 </Field>
             </TooltipTrigger>
@@ -887,7 +891,7 @@ export default function TeamStandingsChart() {
 
     // only ever in the "More" menu (NHL-124), whose row carries its tooltip (see MenuRowTooltip)
     const lineTypeMenuControl = (
-        <div ref={setLineTypeWrapper} className='flex'>
+        <div ref={lineTypeWheelRef} className='flex'>
             <Select
                 value={lineType}
                 onValueChange={handleLineTypeChange}
@@ -923,7 +927,7 @@ export default function TeamStandingsChart() {
     )
 
     const logoSizeStepper = (
-        <div ref={setLogoSizeControls} className='flex items-center gap-2 shrink-0'>
+        <div ref={logoSizeWheelRef} className='flex items-center gap-2 shrink-0'>
             <Button variant='outline' size='icon-xs' onClick={handleDecreaseLogoSize} disabled={logoSize <= MIN_LOGO_SIZE} aria-label='Smaller logos'>-</Button>
             <span className='px-1 tabular-nums'>{logoSize}px</span>
             <Button variant='outline' size='icon-xs' onClick={handleIncreaseLogoSize} disabled={logoSize >= MAX_LOGO_SIZE} aria-label='Bigger logos'>+</Button>
@@ -979,7 +983,7 @@ export default function TeamStandingsChart() {
         switch (row) {
             case 'stat': return statMenuControl
             case 'mode': return modeControl
-            case 'average': return leagueAverageSwitch
+            case 'average': return renderLeagueAverageSwitch()
             case 'lineType': return lineTypeMenuControl
             case 'dots': return dotsSwitch
             case 'logoSize': return logoSizeStepper
@@ -992,16 +996,17 @@ export default function TeamStandingsChart() {
         stat: statMenuTooltip,
         lineType: lineTypeTooltip,
     }
-    // the popover content, so a row's tooltip can check there's room for it left of the menu
+    // each menu's popover content, so a row's tooltip can check there's room for it left of the menu
     const [moreMenu, setMoreMenu] = React.useState<HTMLDivElement | null>(null)
+    const [contextMenu, setContextMenu] = React.useState<HTMLDivElement | null>(null)
     // each row spans the menu's full width (a subgrid row with the menu's padding moved onto it), so
     // its tooltip starts at the menu's edge and its arrow lands on the middle of the row
-    const renderMenuRows = (rows: MenuRow[]) => (
+    const renderMenuRows = (rows: MenuRow[], menu: HTMLElement | null) => (
         <div className='grid grid-cols-[auto_1fr] items-center gap-x-4 text-sm'>
             {rows.map((row) => (
                 <React.Fragment key={row}>
                     {row === MENU_RULE_BEFORE && <Separator className='col-span-2 my-1.5'/>}
-                    <MenuRowTooltip tip={MENU_ROW_TIPS[row]} menu={moreMenu} selectTooltip={menuRowSelectTooltip[row]}>
+                    <MenuRowTooltip tip={MENU_ROW_TIPS[row]} menu={menu} selectTooltip={menuRowSelectTooltip[row]}>
                         <div className='col-span-2 grid grid-cols-subgrid items-center px-4 py-1.5'>
                             <span className='font-medium whitespace-nowrap'>{menuRowLabel[row]}</span>
                             <div className='flex justify-end'>{menuRowControl(row)}</div>
@@ -1011,6 +1016,34 @@ export default function TeamStandingsChart() {
             ))}
         </div>
     )
+
+    // NHL-133: right-clicking anywhere on the chart's card (the plot, its axes, the sidebar) opens a menu at the
+    // pointer holding every row the "More" menu can hold, as it is in the narrowest layout, whatever the toolbar
+    // shows inline. The two menus never stay open together (they share the controls' tooltip state), so each
+    // closes the other.
+    const [moreMenuOpen, setMoreMenuOpen] = React.useState(false)
+    const [contextMenuOpen, setContextMenuOpen] = React.useState(false)
+    // where the pointer was; kept after the menu closes, so it fades out where it was
+    const [contextMenuPoint, setContextMenuPoint] = React.useState({x: 0, y: 0})
+    // a zero-size anchor at that point, for the popover to place itself against. A new one per point, so the
+    // popover re-places itself when a right-click lands somewhere else while it's open
+    const contextMenuAnchor = React.useMemo(() => ({
+        current: {getBoundingClientRect: () => DOMRect.fromRect({x: contextMenuPoint.x, y: contextMenuPoint.y, width: 0, height: 0})},
+    }), [contextMenuPoint])
+
+    const handleChartContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+        event.preventDefault()
+        setMoreMenuOpen(false)
+        setContextMenuPoint({x: event.clientX, y: event.clientY})
+        setContextMenuOpen(true)
+    }
+
+    const handleMoreMenuOpenChange = (open: boolean) => {
+        setMoreMenuOpen(open)
+        if (open) {
+            setContextMenuOpen(false)
+        }
+    }
 
     // ---- measure the toolbar and pick the first TOOLBAR_LAYOUTS entry that fits ---------------------
     const [toolbarRow, setToolbarRow] = React.useState<HTMLDivElement | null>(null)
@@ -1374,7 +1407,7 @@ export default function TeamStandingsChart() {
                 <div key={row} data-toolbar-item={row} className='shrink-0'>{inlineItem(row)}</div>
             ))}
             <div data-toolbar-item='more' className='ml-auto shrink-0'>
-                <Popover>
+                <Popover open={moreMenuOpen} onOpenChange={handleMoreMenuOpenChange}>
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <PopoverTrigger asChild>
@@ -1387,19 +1420,48 @@ export default function TeamStandingsChart() {
                     </Tooltip>
                     {/* the menu's vertical padding stays here; its side padding moves onto each row (see renderMenuRows) */}
                     <PopoverContent ref={setMoreMenu} align='end' className='w-auto px-0 py-2.5'>
-                        {renderMenuRows(menuRows(toolbarLayout))}
+                        {renderMenuRows(menuRows(toolbarLayout), moreMenu)}
                     </PopoverContent>
                 </Popover>
             </div>
         </div>
     )
 
+    // outside the card in the component tree, so right-clicks inside it (or its selects' lists) don't bubble to the
+    // card's handler; opens down and right of the pointer, flipping and shifting to stay in the window
+    const chartContextMenu = (
+        <Popover open={contextMenuOpen} onOpenChange={setContextMenuOpen}>
+            <PopoverAnchor virtualRef={contextMenuAnchor}/>
+            <PopoverContent
+                ref={setContextMenu}
+                side='bottom'
+                align='start'
+                sideOffset={2}
+                collisionPadding={8}
+                aria-label='Chart options'
+                className='w-auto px-0 py-2.5'
+                // no right-click menu of the browser's over this one
+                onContextMenu={(event) => event.preventDefault()}
+                // focus the menu itself rather than its first control: opened by a right-click, a focused stat select
+                // would wear its keyboard focus ring (the "More" menu, opened by a click, doesn't). Tab still moves
+                // into the rows, and Escape closes it
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault()
+                    ;(event.currentTarget as HTMLElement | null)?.focus()
+                }}
+            >
+                {renderMenuRows(MENU_ROW_ORDER, contextMenu)}
+            </PopoverContent>
+        </Popover>
+    )
+
     return (
         <div className='h-full flex flex-col px-4'>
             {lineTypeSizer}
             {toolbar}
+            {chartContextMenu}
             <div className='flex-1 min-h-0 flex justify-center'>
-                <Card className='w-full flex flex-col overflow-hidden'>
+                <Card className='w-full flex flex-col overflow-hidden' onContextMenu={handleChartContextMenu}>
                     <CardContent className='flex-1 min-h-0 overflow-hidden'>
                         {chartArea}
                     </CardContent>
