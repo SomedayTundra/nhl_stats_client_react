@@ -90,8 +90,10 @@ export function StatSelector({value, onChange, externalTooltip} : StatSelectorPr
         if (statTypesizerSpan === null) {
             return
         }
-        // inline measure() function that measures the width of the invisible statTypeSizerSpan
-        const measure = () => setStatTypeInputWidth(statTypesizerSpan.getBoundingClientRect().width)
+        // inline measure() function that measures the width of the invisible statTypeSizerSpan. Its layout width, not
+        // getBoundingClientRect(): in the chart's menus this mounts while the menu zooms in from 95%, and a box read then
+        // comes out 5% short, which the ResizeObserver never corrects since a transform isn't a resize (NHL-76)
+        const measure = () => setStatTypeInputWidth(parseFloat(getComputedStyle(statTypesizerSpan).width))
         measure()
 
         // any time that the invisible statTypeSizerSpan's size changes, we recompute
