@@ -35,6 +35,29 @@ export function rangeStartByTeam(entries: readonly TeamStatEntry[]): Map<string,
     return rangeStarts
 }
 
+// NHL-82: the entries the chart's "Game days only" option keeps a point for: each team's first day in the entries (where
+// its line starts, and in Range mode its zero), then every day its gamesPlayed went up from its day before, the days it
+// played. A team's stats only change on those days, so leaving the rest out only drops the flat stretches between its
+// games. Found by date, like rangeStartByTeam, since the server sends one team's days after another's
+export function gameDayEntries(entries: readonly TeamStatEntry[]): Set<TeamStatEntry> {
+    const byTeam = new Map<string, TeamStatEntry[]>()
+    entries.forEach((entry) => {
+        const days = byTeam.get(entry.teamAbbrev) ?? []
+        days.push(entry)
+        byTeam.set(entry.teamAbbrev, days)
+    })
+    const gameDays = new Set<TeamStatEntry>()
+    byTeam.forEach((days) => {
+        days.sort((a, b) => a.date.localeCompare(b.date))
+        days.forEach((day, index) => {
+            if (index === 0 || day.gamesPlayed > days[index - 1].gamesPlayed) {
+                gameDays.add(day)
+            }
+        })
+    })
+    return gameDays
+}
+
 // the value a team's chart line plots for one day: its season-to-date stat, or, given the range's first-day standings
 // (rangeStartByTeam), its stat over the range so far
 export function chartStatValue(stat: StatType, entry: TeamStatEntry, rangeStarts: ReadonlyMap<string, TeamStatEntry> | null): number {

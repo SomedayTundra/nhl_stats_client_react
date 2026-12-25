@@ -18,7 +18,6 @@ import TeamChooser from '@/components/TeamChooser.tsx'
 import {Button} from '@/components/ui/button'
 import {Switch} from '@/components/ui/switch'
 import {Field} from '@/components/ui/field.tsx'
-import {Label} from '@/components/ui/label'
 import {Separator} from '@/components/ui/separator'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {deserializeDate, formatApiDateForDisplay, formatDateForApi, limitDateToYesterday, parseApiDateString, serializeDate} from '@/lib/date.ts'
@@ -33,7 +32,7 @@ import {type DateRange, fittedLockedDays, lockedRangeFrom, lockedRangeTo, rangeA
 import {useNavigate} from '@tanstack/react-router'
 import {STAT_SELECTOR_TIP, StatSelector} from '@/components/StatSelector.tsx'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
-import {chartStatValue, isStatType, leagueAverageByDate, rangeStartByTeam, showStatAsPercent, statToLabel, type StatType} from '@/lib/stat.ts'
+import {chartStatValue, gameDayEntries, isStatType, leagueAverageByDate, rangeStartByTeam, showStatAsPercent, statToLabel, type StatType} from '@/lib/stat.ts'
 
 const lineTypes = [
     'basis', 'bump', 'linear', 'monotone', 'natural', 'step',
@@ -168,23 +167,19 @@ const CHART_MODE_OPTIONS: { mode: ChartMode, label: string, tooltip: string }[] 
 //
 // NHL-92: the logo size and the sidebar's swatches/logos choice live in the "More" menu for good,
 // below whatever else has folded into it, so the menu is always there. NHL-124: so do the line
-// type and Show dots. NHL-132: and the animation speed.
-//
-// NHL-99: the league-average toggle sits after the Range/Season switch, and is the first thing to fold, before the
-// dates give up their full width, so it only ever takes room nothing else needs. Folded, it goes between Show dots
-// and Logo size rather than at the top with the other folded controls.
+// type and Show dots. NHL-132: and the animation speed. NHL-82: and Game days only, just above Show dots. NHL-99: and
+// the league-average toggle, between Show dots and Logo size.
 //
 // NHL-133: right-clicking the chart opens the same menu at the pointer, always with every row (see
 // handleChartContextMenu).
-type InlineRow = 'stat' | 'mode' | 'average'
-type MenuRow = InlineRow | 'lineType' | 'dots' | 'logoSize' | 'iconMode' | 'animation'
+type InlineRow = 'stat' | 'mode'
+type MenuRow = InlineRow | 'lineType' | 'gameDays' | 'dots' | 'average' | 'logoSize' | 'iconMode' | 'animation'
 // every row the menu can hold, in its order; the inline ones are there only while folded
-const MENU_ROW_ORDER: MenuRow[] = ['stat', 'mode', 'lineType', 'dots', 'average', 'logoSize', 'iconMode', 'animation']
+const MENU_ROW_ORDER: MenuRow[] = ['stat', 'mode', 'lineType', 'gameDays', 'dots', 'average', 'logoSize', 'iconMode', 'animation']
 // the menu draws a rule above this row, splitting how the lines are drawn from the rest
 const MENU_RULE_BEFORE: MenuRow = 'logoSize'
 type ToolbarLayout = { dates: 'full' | 'wings', inline: InlineRow[] }
 const TOOLBAR_LAYOUTS: ToolbarLayout[] = [
-    {dates: 'full', inline: ['stat', 'mode', 'average']},
     {dates: 'full', inline: ['stat', 'mode']},
     {dates: 'wings', inline: ['stat', 'mode']},
     {dates: 'wings', inline: ['stat']},
@@ -205,6 +200,10 @@ const LEAGUE_AVERAGE_TIP = 'Show the league average as a faint line: every team\
 const LEAGUE_AVERAGE_STROKE_WIDTH = 10
 const LEAGUE_AVERAGE_COLOR = 'var(--chart-league-average)'
 
+// NHL-82: with "Game days only" on, each team's line has a point only on the days it played (see gameDayEntries), and
+// runs straight from one game to the next, rather than lying flat across the days between
+const GAME_DAYS_ONLY_TIP = 'Plot each team only on the days it played, so its line runs from game to game instead of lying flat between them'
+
 // each "More" menu row's tooltip: the same one the control shows inline, where it has one ("Show
 // dots" has none, and the Range/Season switch's two buttons carry their own). The logo size and
 // swatches/logos choice are menu-only now (NHL-92) but keep the tips they had inline, the latter
@@ -215,6 +214,7 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
     average: LEAGUE_AVERAGE_TIP,
     lineType: 'Line Type',
     dots: undefined,
+    gameDays: GAME_DAYS_ONLY_TIP,
     logoSize: 'Adjust the size of team logos on the chart (CTRL+MOUSEWHEEL over chart)',
     iconMode: 'Choose between team swatches and team logos in the sidebar',
     animation: 'How long the lines take to move to new data, in milliseconds',
@@ -223,7 +223,7 @@ const MENU_ROW_TIPS: Record<MenuRow, string | undefined> = {
 // rough natural widths (px) of each toolbar item, used until it has been on screen and measured
 const ESTIMATED_ITEM_WIDTHS: Record<string, number> = {
     season: 145, 'dates:full': 643, 'dates:wings': 319,
-    teams: 155, stat: 160, mode: 175, average: 120, more: 41,
+    teams: 155, stat: 160, mode: 175, more: 41,
 }
 // slack so a rounding pixel or two never tips the last item into overlapping the edge
 const TOOLBAR_FIT_SLACK_PX = 8
@@ -491,7 +491,8 @@ export default function TeamStandingsChart() {
     })
 
     const [showDots, setShowDots] = useLocalStorageState<boolean>('nhlStats.chart.showDots', false)
-    const [showLeagueAverage, setShowLeagueAverage] = useLocalStorageState<boolean>('nhlStats.chart.showLeagueAverage', false)
+    const [gameDaysOnly, setGameDaysOnly] = useLocalStorageState<boolean>('nhlStats.chart.gameDaysOnly', true)
+    const [showLeagueAverage, setShowLeagueAverage] = useLocalStorageState<boolean>('nhlStats.chart.showLeagueAverage', true)
     // the chart's logos use the dark-background crests on Aurora
     const darkTheme = useTheme().theme === 'aurora'
     const [logoSize, setLogoSize] = useLocalStorageState<number>('nhlStats.chart.logoSize', DEFAULT_LOGO_SIZE)
@@ -872,21 +873,10 @@ export default function TeamStandingsChart() {
 
     const modeControl = <ChartModeSwitch mode={chartMode} onChange={setChartMode}/>
 
-    // NHL-99: inline it's labelled and carries its own tooltip; in the menu its row does both (see MenuRowTooltip)
-    // only the inline one has an id, for its label: the right-click menu (NHL-133) can show a second one beside it
-    const renderLeagueAverageSwitch = (id?: string) => (
-        <Switch id={id} name={id} aria-label='Show league average' checked={showLeagueAverage} onCheckedChange={setShowLeagueAverage}/>
-    )
-    const leagueAverageControl = (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
-                    {renderLeagueAverageSwitch('league-average-switch')}
-                    <Label htmlFor='league-average-switch' className='whitespace-nowrap'>League avg</Label>
-                </Field>
-            </TooltipTrigger>
-            <TooltipContent side='top' className='max-w-xs text-balance'>{LEAGUE_AVERAGE_TIP}</TooltipContent>
-        </Tooltip>
+    // NHL-99: only ever in the menus, whose row labels it and carries its tooltip (see MenuRowTooltip). No id: the
+    // right-click menu (NHL-133) can show a second one beside the "More" menu's
+    const leagueAverageSwitch = (
+        <Switch aria-label='Show league average' checked={showLeagueAverage} onCheckedChange={setShowLeagueAverage}/>
     )
 
     // only ever in the "More" menu (NHL-124), whose row carries its tooltip (see MenuRowTooltip)
@@ -923,6 +913,13 @@ export default function TeamStandingsChart() {
     const dotsSwitch = (
         <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
             <Switch id='show-dots-switch' name='show-dots-switch' aria-label='Show dots' checked={showDots} onCheckedChange={setShowDots}/>
+        </Field>
+    )
+
+    // only ever in the "More" menu (NHL-82), whose row label names it
+    const gameDaysSwitch = (
+        <Field orientation='horizontal' className='w-auto shrink-0 gap-2'>
+            <Switch id='game-days-only-switch' name='game-days-only-switch' aria-label='Game days only' checked={gameDaysOnly} onCheckedChange={setGameDaysOnly}/>
         </Field>
     )
 
@@ -975,6 +972,7 @@ export default function TeamStandingsChart() {
         average: 'League average',
         lineType: 'Line type',
         dots: 'Show dots',
+        gameDays: 'Game days only',
         logoSize: 'Logo size',
         iconMode: 'Sidebar shows',
         animation: 'Animation (ms)',
@@ -983,9 +981,10 @@ export default function TeamStandingsChart() {
         switch (row) {
             case 'stat': return statMenuControl
             case 'mode': return modeControl
-            case 'average': return renderLeagueAverageSwitch()
+            case 'average': return leagueAverageSwitch
             case 'lineType': return lineTypeMenuControl
             case 'dots': return dotsSwitch
+            case 'gameDays': return gameDaysSwitch
             case 'logoSize': return logoSizeStepper
             case 'iconMode': return iconModeSegmented
             case 'animation': return animationSegmented
@@ -1088,7 +1087,6 @@ export default function TeamStandingsChart() {
         switch (row) {
             case 'stat': return statControl
             case 'mode': return modeControl
-            case 'average': return leagueAverageControl
         }
     }
 
@@ -1129,6 +1127,11 @@ export default function TeamStandingsChart() {
         const rangeStarts = chartMode === 'range' ? rangeStartByTeam(teamStats) : null
         // NHL-99: worked out over every team in the data, not just the visible ones
         const leagueAverages = showLeagueAverage ? leagueAverageByDate(statName, teamStats, rangeStarts) : null
+        // NHL-82: with "Game days only" on, a team's line gets a point only on the days it played (and its first day),
+        // and Recharts joins those points across the empty days (connectNulls). The sidebar still lists every team on
+        // every day, from these: each day's value for every team, played or not (the league average isn't thinned out)
+        const gameDays = gameDaysOnly ? gameDayEntries(teamStats) : null
+        const sidebarValuesByDate = new Map<string, Record<string, number>>()
 
         teamStats.forEach((teamStatEntry: TeamStatEntry) => {
             // get data entry for the given date
@@ -1143,7 +1146,15 @@ export default function TeamStandingsChart() {
             }
 
             // add an entry associating this team's abbreviation with this team's value of the stat
-            existingDate[teamStatEntry.teamAbbrev] = chartStatValue(statName, teamStatEntry, rangeStarts)
+            const value = chartStatValue(statName, teamStatEntry, rangeStarts)
+            if (gameDays === null || gameDays.has(teamStatEntry)) {
+                existingDate[teamStatEntry.teamAbbrev] = value
+            }
+            if (gameDays !== null) {
+                const sidebarValues = sidebarValuesByDate.get(teamStatEntry.date) ?? {}
+                sidebarValues[teamStatEntry.teamAbbrev] = value
+                sidebarValuesByDate.set(teamStatEntry.date, sidebarValues)
+            }
             teamNameByAbbrev.set(teamStatEntry.teamAbbrev, teamStatEntry.teamName)
             teamLogoByAbbrev.set(teamStatEntry.teamAbbrev, themedLogoFilename(teamStatEntry.logo, teamStatEntry.logoDark, darkTheme))
             const lineColor = (darkTheme && teamStatEntry.chartLineColorDark) || teamStatEntry.chartLineColor
@@ -1221,6 +1232,26 @@ export default function TeamStandingsChart() {
             latestPayload.push({dataKey: LEAGUE_AVERAGE_KEY, name: LEAGUE_AVERAGE_NAME, value: latestLeagueAverage, color: LEAGUE_AVERAGE_COLOR})
         }
         const latestLabel = chartData.length > 0 ? String(chartData[chartData.length - 1]['date']) : undefined
+
+        // NHL-82: with "Game days only" on, Recharts' hover payload leaves out the teams with no point on the hovered
+        // day, so the sidebar's rows come from that day's values for every team instead
+        function sidebarPayloadForDate(date: string | undefined): ChartTooltipPayloadItem[] | null {
+            const sidebarValues = date === undefined ? undefined : sidebarValuesByDate.get(date)
+            if (sidebarValues === undefined) {
+                return null
+            }
+            const payload: ChartTooltipPayloadItem[] = visibleTeamAbbrevs
+                .filter((abbrev) => abbrev in sidebarValues)
+                .map((abbrev) => ({dataKey: abbrev, name: abbrev, value: sidebarValues[abbrev], color: colorForTeam(abbrev)}))
+            const leagueAverage = chartData.find((row) => row['date'] === date)?.[LEAGUE_AVERAGE_KEY]
+            if (typeof leagueAverage === 'number') {
+                payload.push({dataKey: LEAGUE_AVERAGE_KEY, name: LEAGUE_AVERAGE_NAME, value: leagueAverage, color: LEAGUE_AVERAGE_COLOR})
+            }
+            return payload
+        }
+        const sidebarPayload = hoveredPayload === null
+            ? (gameDays !== null ? sidebarPayloadForDate(latestLabel) ?? latestPayload : latestPayload)
+            : (gameDays !== null ? sidebarPayloadForDate(hoveredLabel) ?? hoveredPayload : hoveredPayload)
 
         // the logo drawn at a point: portaled into the shared top-most overlay layer (see
         // logoOverlayNode) rather than rendered inline, so it always paints on top of every line
@@ -1362,6 +1393,7 @@ export default function TeamStandingsChart() {
                                     animationDuration={animationDuration}
                                     dot={atRest || showDots ? renderLineDot(abbrev) : false}
                                     activeDot={renderActiveDot(abbrev)}
+                                    connectNulls={gameDaysOnly}
                                 />
                             ))}
                             {/* pointerEvents='none': these <image>s are purely decorative - hover
@@ -1375,7 +1407,7 @@ export default function TeamStandingsChart() {
                     </ChartContainer>
                 </div>
                 <DockedTooltipPanel
-                    payload={hoveredPayload ?? latestPayload}
+                    payload={sidebarPayload}
                     label={hoveredPayload === null ? latestLabel : hoveredLabel}
                     scrollContainerRef={sidebarScrollRef}
                     teamLogoByAbbrev={teamLogoByAbbrev}

@@ -16,7 +16,7 @@ const NARROW_VIEWPORT = {width: 700, height: 1080}
 // a few teams, so there are lines and axes to right-click
 const TEAMS = ['TOR', 'MTL', 'BOS', 'EDM']
 
-const MENU_ROWS = ['Stat', 'Values', 'Line type', 'Show dots', 'League average', 'Logo size', 'Sidebar shows', 'Animation (ms)']
+const MENU_ROWS = ['Stat', 'Values', 'Line type', 'Game days only', 'Show dots', 'League average', 'Logo size', 'Sidebar shows', 'Animation (ms)']
 
 const contextMenu = (page: Page) => page.getByRole('dialog', {name: 'Chart options'})
 const moreMenu = (page: Page) => page.locator('[data-slot="popover-content"]:not([aria-label="Chart options"])')

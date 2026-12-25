@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {TeamStatEntry} from '@/lib/teamStats.ts'
-import {chartStatValue, leagueAverageByDate, rangeStartByTeam} from '@/lib/stat.ts'
+import {chartStatValue, gameDayEntries, leagueAverageByDate, rangeStartByTeam} from '@/lib/stat.ts'
 
 function entry(teamAbbrev: string, date: string, stats: Partial<TeamStatEntry>): TeamStatEntry {
     return {
@@ -62,5 +62,19 @@ describe('leagueAverageByDate', () => {
         const averages = leagueAverageByDate('points', [...ENTRIES, entry('CCC', '2025-12-03', {points: 2})], null)
         expect(averages.get('2025-12-02')).toBe(10)
         expect(averages.get('2025-12-03')).toBe(8)
+    })
+})
+
+describe('gameDayEntries', () => {
+    it("keeps each team's first day and the days its games played went up", () => {
+        const dates = (abbrev: string) => [...gameDayEntries(ENTRIES)].filter((day) => day.teamAbbrev === abbrev).map((day) => day.date).sort()
+        // AAA played every day; BBB sat out 12-02
+        expect(dates('AAA')).toEqual(['2025-12-01', '2025-12-02', '2025-12-03'])
+        expect(dates('BBB')).toEqual(['2025-12-01', '2025-12-03'])
+    })
+
+    it('keeps the first day even when no game was played on it', () => {
+        const idle = [entry('CCC', '2025-12-02', {gamesPlayed: 4}), entry('CCC', '2025-12-01', {gamesPlayed: 4})]
+        expect([...gameDayEntries(idle)].map((day) => day.date)).toEqual(['2025-12-01'])
     })
 })
