@@ -291,7 +291,8 @@ export default function TeamStandingsTable() {
         tableBody = table.getRowModel().rows.map((row) => (
             <tr key={row.id} className='p-0 transition-colors hover:bg-muted data-[state=selected]:bg-muted'>
                 {row.getAllCells().map((cell) => (
-                    <td key={cell.id} className={cn('cursor-default', cell.column.columnDef.meta?.cellClassName ?? CLASS_TD)}>
+                    <td key={cell.id} className={cn('cursor-default', cell.column.columnDef.meta?.cellClassName ?? CLASS_TD,
+                        cell.column.getIsSorted() && 'bg-(--table-sorted-bg)')}>
                         <table.FlexRender cell={cell}/>
                     </td>
                 ))}
@@ -321,7 +322,8 @@ export default function TeamStandingsTable() {
                                         key={header.id}
                                         className={cn(header.column.columnDef.meta?.align === 'left' ? CLASS_TH_LEFT : CLASS_TH_CENTER,
                                             header.column.columnDef.meta?.headerClassName,
-                                            'shadow-[inset_0_-1px_0_var(--table-border)] sticky top-0 z-10 bg-(--table-header-bg)')}
+                                            'shadow-[inset_0_-1px_0_var(--table-border)] sticky top-0 z-10 bg-(--table-header-bg)',
+                                            header.column.getIsSorted() && 'bg-(--table-header-sorted-bg)')}
                                         onClick={header.column.getToggleSortingHandler()}
                                     >
                                         {!header.isPlaceholder && <table.FlexRender header={header}/>}
