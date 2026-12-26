@@ -95,6 +95,10 @@
     /* sticky header row of the standings table (the Jira page has its own, in @somedaytundra/jira) */
     --table-header-bg: var(--st-accent-soft);
     --table-header-fg: var(--st-accent-soft-ink);
+    /* the standings' sorted column (NHL-135): a faint accent tint, translucent so the row hover shows
+       through it. Its header's is opaque, because rows scroll under the sticky header. */
+    --table-sorted-bg: color-mix(in srgb, var(--st-accent) 7%, transparent);
+    --table-header-sorted-bg: color-mix(in srgb, var(--st-accent) 12%, var(--table-header-bg));
 
     /* the chart's league-average line (NHL-99): a translucent neutral grey, faint enough that the
        team lines read over it */
