@@ -47,7 +47,7 @@
     {
         "name": "CI/CD",
         "description": "builds, GitHub Actions, deployments, Vercel and Node versions",
-        "paths": [".github/**", "api/**", "vercel.json", ".nvmrc", ".npmrc"]
+        "paths": [".github/**", ".claude/skills/**", "api/**", "vercel.json", ".nvmrc", ".npmrc"]
     },
     {
         "name": "TEST",

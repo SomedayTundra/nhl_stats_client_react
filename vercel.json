@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
-  "crons": [{ "path": "/api/trigger-farm", "schedule": "0 11 * * *" }]
+  "functions": {
+    "api/trigger-farm.ts": {
+      "triggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "trigger-farm": {
+      "schedule": "0 11 * * *",
+      "function": "api/trigger-farm"
+    }
+  }
 }
